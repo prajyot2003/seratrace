@@ -1,0 +1,65 @@
+{
+ "features": [
+  "age",
+  "hb",
+  "mcv",
+  "mch",
+  "rdw"
+ ],
+ "mean": {
+  "age": 33.60659025787966,
+  "hb": 12.99997134670487,
+  "mcv": 86.56991404011461,
+  "mch": 28.767593123209167,
+  "rdw": 13.994928366762176
+ },
+ "scale": {
+  "age": 9.339917236769526,
+  "hb": 1.317807286754881,
+  "mcv": 6.895238608299953,
+  "mch": 2.8418387032940666,
+  "rdw": 1.6798349141234745
+ },
+ "coef": {
+  "age": -0.23464375768787635,
+  "hb": -0.7008538398954833,
+  "mcv": -0.11685270268886225,
+  "mch": 0.12656401605375756,
+  "rdw": 0.9061206974633228
+ },
+ "intercept": -0.5131999049112054,
+ "threshold": 0.22303178052631512,
+ "metrics": {
+  "model": "logistic regression",
+  "train_women": 3490,
+  "train_surveys": [
+   "2015-16",
+   "2017-20"
+  ],
+  "test_survey": "2021-23",
+  "cv_auc_normal_hb": {
+   "logistic regression": 0.719,
+   "xgboost": 0.713
+  },
+  "normal_hb": {
+   "women": 1103,
+   "low_iron": 297,
+   "auc": 0.726,
+   "caught": 243,
+   "missed": 54,
+   "false_alarms": 421,
+   "correctly_clear": 385
+  },
+  "all": {
+   "women": 1298,
+   "low_iron": 440,
+   "auc": 0.782,
+   "caught": 386,
+   "missed": 54,
+   "false_alarms": 473,
+   "correctly_clear": 385
+  },
+  "xgboost_test_auc_normal_hb": 0.729,
+  "hb_alone_test_auc_normal_hb": 0.664
+ }
+}

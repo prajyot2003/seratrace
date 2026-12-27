@@ -1,0 +1,18 @@
+[project]
+name = "seratrace"
+version = "1.0.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "fastapi", "uvicorn", "python-multipart", "pdfplumber", "pillow", "numpy",
+  "rapidocr", "onnxruntime", "opencv-python-headless",
+]
+
+[dependency-groups]
+train = ["pandas", "scikit-learn", "xgboost-cpu", "reportlab"]
+test = ["httpx"]
+
+[tool.uv]
+package = false
+default-groups = []
+# rapidocr asks for the desktop build of OpenCV; servers need only the headless one
+override-dependencies = ["opencv-python ; sys_platform == 'never'"]

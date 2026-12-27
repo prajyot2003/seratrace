@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SeraTrace</title>
+<meta name="description" content="Reads a woman's blood report, looks for hidden low iron and prepares questions for her doctor, in Hindi and English.">
+<meta name="theme-color" content="#ecede6">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="mark" href="./" id="home"><img src="icon.svg" alt="" width="22" height="26">SeraTrace</a>
+  <div class="lang" role="group" aria-label="Language / भाषा">
+    <button type="button" data-lang="en">English</button>
+    <button type="button" data-lang="hi" lang="hi">हिन्दी</button>
+  </div>
+</header>
+
+<main id="landing">
+  <section class="hero">
+    <h1 data-t="hero"></h1>
+    <div class="trace" aria-hidden="true"><i></i><b></b><span data-t="trace"></span></div>
+    <div class="hero-foot">
+      <p class="lead" data-t="lead"></p>
+      <form class="start" id="start">
+        <label class="seg file" for="file">
+          <span class="seg-k" data-t="segReport"></span>
+          <span class="seg-v" id="fileName" data-t="segReportHint"></span>
+          <input id="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">
+        </label>
+        <label class="seg">
+          <span class="seg-k" data-t="segExample"></span>
+          <select id="sample">
+            <option value="hidden-low-iron" data-t="ex1"></option>
+            <option value="very-low-hb" data-t="ex2"></option>
+            <option value="after-menopause" data-t="ex3"></option>
+          </select>
+        </label>
+        <button class="go" type="submit"><span data-t="go"></span></button>
+      </form>
+      <p class="under"><button type="button" class="link" id="typeIn" data-t="typeIn"></button></p>
+      <p class="error" id="error" role="alert" hidden></p>
+    </div>
+  </section>
+
+  <section class="story" id="story">
+    <div class="pin">
+      <div class="lines">
+        <p data-t="story1"></p><p data-t="story2"></p><p data-t="story3"></p>
+      </div>
+      <div class="slip" id="slip"></div>
+      <p class="story-note" data-t="storyNote"></p>
+    </div>
+  </section>
+
+  <section class="block" id="accuracy" hidden>
+    <h2 data-t="accTitle"></h2>
+    <div class="acc">
+      <div class="dots" id="dots" aria-hidden="true"></div>
+      <div><p class="big" id="accBig"></p><p id="accMore"></p><p class="quiet" data-t="accNote"></p></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2 data-t="checksTitle"></h2>
+    <dl class="decides" id="decides"></dl>
+  </section>
+
+  <section class="block last">
+    <h2 data-t="privTitle"></h2>
+    <p class="lead" data-t="priv"></p>
+  </section>
+</main>
+
+<main id="flow" hidden tabindex="-1"></main>
+
+<footer class="foot"><p data-t="foot"></p></footer>
+<script src="text.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
