@@ -36,6 +36,14 @@ const TEXT = {
   needAge: ["Enter your age.", "अपनी उम्र लिखें।"], adult: ["SeraTrace is for women aged 18 and over. Please show this report to a doctor with a parent.", "SeraTrace 18 साल या उससे बड़ी महिलाओं के लिए है। यह रिपोर्ट माता-पिता के साथ डॉक्टर को दिखाएं।"],
   needOne: ["Enter at least one value from your report.", "रिपोर्ट से कम से कम एक नंबर लिखें।"],
   odd: ["Check this number. We expect {a} to {b} {u}.", "यह नंबर जाँचें। हमें {a} से {b} {u} के बीच की उम्मीद है।"],
+  olderAsk: ["Have an older report? Add it to see what changed", "पुरानी रिपोर्ट है? उसे जोड़ें और देखें क्या बदला"],
+  olderSample: ["Use the example older report", "उदाहरण वाली पुरानी रिपोर्ट लें"],
+  older: ["Older", "पुराना"], olderOn: ["Check the older numbers too.", "पुराने नंबर भी जाँच लें।"], olderOff: ["Remove the older report", "पुरानी रिपोर्ट हटाएं"],
+  olderOf: ["{n}, older report", "{n}, पुरानी रिपोर्ट"], was: ["was {v}", "पहले {v}"],
+  listen: ["Listen", "सुनें"], stop: ["Stop", "रोकें"],
+  looked: ["What the model looked at", "मॉडल ने क्या देखा"],
+  lookedNote: ["Compared with the average woman in the survey. Longer bars mattered more.", "सर्वे की औसत महिला से तुलना में। लंबी पट्टी का असर ज़्यादा रहा।"],
+  toward: ["Points to low iron", "आयरन की कमी की ओर"], away: ["Points away", "उससे दूर"], little: ["little effect", "मामूली असर"],
   gl: ["This looks like g/L. Use {v} g/dL", "यह g/L में लगता है। {v} g/dL लिखें"],
   rangeBad: ["The range should go from low to high.", "सीमा कम से ज़्यादा की ओर होनी चाहिए।"],
 
@@ -68,7 +76,7 @@ const TEXT = {
   e_broken: ["This PDF could not be opened. Try a photo of the report instead.", "यह PDF नहीं खुली। रिपोर्ट की फ़ोटो जोड़कर देखें।"],
   e_type: ["Add a PDF, JPG, PNG or WebP file.", "PDF, JPG, PNG या WebP फ़ाइल जोड़ें।"],
   e_empty: ["We could not find blood count values in this file. Try a clearer photo, or type the numbers yourself.", "इस फ़ाइल में ब्लड काउंट के नंबर नहीं मिले। साफ़ फ़ोटो जोड़ें, या नंबर खुद लिखें।"],
-  e_big: ["This file is over 4 MB. Try a photo of the page with your blood count.", "यह फ़ाइल 4 MB से बड़ी है। ब्लड काउंट वाले पेज की फ़ोटो जोड़ें।"],
+  e_big: ["This file is too large. Try a photo of the page with your blood count.", "यह फ़ाइल बहुत बड़ी है। ब्लड काउंट वाले पेज की फ़ोटो जोड़ें।"],
   e_net: ["We could not reach the server. Check your connection and try again.", "सर्वर से संपर्क नहीं हुआ। इंटरनेट देखें और फिर कोशिश करें।"],
 };
 
@@ -76,6 +84,7 @@ const NAMES = {
   hb: ["Haemoglobin", "हीमोग्लोबिन"], mcv: ["MCV", "MCV"], mch: ["MCH", "MCH"], rdw: ["RDW-CV", "RDW-CV"],
   ferritin: ["Ferritin", "फेरिटिन"], tsh: ["TSH", "TSH"],
 };
+const DRIVERS = { rdw: ["RDW-CV", "RDW-CV"], hb: ["Haemoglobin", "हीमोग्लोबिन"], cells: ["MCV and MCH", "MCV और MCH"], age: ["Age", "उम्र"] };
 const HINTS = {
   hb: ["Carries oxygen", "ऑक्सीजन पहुँचाता है"], mcv: ["Size of red cells", "लाल कोशिकाओं का आकार"], mch: ["Haemoglobin in each cell", "हर कोशिका में हीमोग्लोबिन"],
   rdw: ["How mixed the sizes are. Use CV (%), not SD", "आकार में कितना फ़र्क है। CV (%) लिखें, SD नहीं"], ferritin: ["Stored iron", "जमा आयरन"], tsh: ["Thyroid", "थायरॉइड"],

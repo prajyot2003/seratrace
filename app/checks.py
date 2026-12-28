@@ -16,6 +16,7 @@ HB_URGENT = 8.0      # WHO 2024: severe anaemia in non-pregnant women is below 8
 HB_LOW = 12.0        # WHO 2024: anaemia in non-pregnant women
 FERRITIN_LOW = 30.0  # the level the model was trained to predict
 MODEL_AGES = (18, 49)
+HB_DROP = 1.0        # a fall this big between two reports is more than normal variation
 OSTA_ASK = -1.0      # -1 to -4 is medium risk, below -4 is high risk
 EDGE = 0.15          # "near the edge" = within 15% of the end of the range
 
@@ -49,12 +50,27 @@ def place(key, row):
     return "near_low" if pos <= EDGE else "near_high" if pos >= 1 - EDGE else "inside"
 
 
+def used_model(age, values):
+    """The model runs only for the ages it was tested on, with all its values, and no measured ferritin."""
+    return bool(MODEL) and MODEL_AGES[0] <= age <= MODEL_AGES[1] and "ferritin" not in values \
+        and all(k in values for k in ("hb", "mcv", "mch", "rdw"))
+
+
 def predict(age, values):
     """Logistic regression, written out: weighted sum, then a yes/no cut-off."""
     x = {"age": age, **{k: values[k]["value"] for k in ("hb", "mcv", "mch", "rdw")}}
     z = MODEL["intercept"] + sum(
         MODEL["coef"][f] * (x[f] - MODEL["mean"][f]) / MODEL["scale"][f] for f in MODEL["features"])
     return 1 / (1 + math.exp(-z)) >= MODEL["threshold"]
+
+
+def drivers(age, values):
+    """How far each value pushed the score, compared with the average woman in the training data.
+    MCV and MCH move together, so they are shown as one."""
+    x = {"age": age, **{k: values[k]["value"] for k in ("hb", "mcv", "mch", "rdw")}}
+    push = {f: MODEL["coef"][f] * (x[f] - MODEL["mean"][f]) / MODEL["scale"][f] for f in MODEL["features"]}
+    push = {"rdw": push["rdw"], "hb": push["hb"], "cells": push["mcv"] + push["mch"], "age": push["age"]}
+    return [{"id": k, "push": round(v, 2)} for k, v in push.items()]
 
 
 PLACE_TEXT = {  # singular and plural, because several values are often in the same place
@@ -116,12 +132,11 @@ def iron(age, values, quiz):
                            [f"आपकी रिपोर्ट में फेरिटिन टेस्ट पहले से है: {shown}। इन्फेक्शन या सूजन में फेरिटिन असल से ज़्यादा दिख सकता है, इसलिए अगर आप बीमार थीं तो डॉक्टर को बताएं"] + told_hi))
 
     missing = [k for k in ("hb", "mcv", "mch", "rdw") if k not in values]
-    in_age = MODEL_AGES[0] <= age <= MODEL_AGES[1]
     en, hi = describe(values, ("hb", "mcv", "mch", "rdw"), {"rdw": ("near_high", "above")})
     plainly_low = any(k in values and place(k, values[k]) == "below" for k in ("mcv", "mch"))
     plainly_low = plainly_low or ("hb" in values and values["hb"]["value"] < HB_LOW)
 
-    if in_age and not missing and MODEL:
+    if used_model(age, values):
         if predict(age, values):
             return finding("iron", "ask", t("Low iron is worth asking about", "आयरन की कमी के बारे में पूछना ठीक रहेगा"),
                            why((en or ["Your five values together look like those of women with low iron"]) + told_en,
@@ -143,7 +158,7 @@ def iron(age, values, quiz):
         names = ", ".join(LABEL[k][0] for k in missing)
         reason_en = f"Our low-iron check needs all five values, and this report is missing: {names}"
         reason_hi = f"आयरन की जाँच के लिए पाँचों नंबर चाहिए, और इस रिपोर्ट में ये नहीं हैं: {names}"
-    elif not in_age:
+    elif not MODEL_AGES[0] <= age <= MODEL_AGES[1]:
         reason_en = "Our low-iron check has only been tested for ages 18 to 49, so we did not use it"
         reason_hi = "आयरन की हमारी जाँच सिर्फ़ 18 से 49 साल की महिलाओं पर परखी गई है, इसलिए हमने इसे इस्तेमाल नहीं किया"
     else:
@@ -154,7 +169,7 @@ def iron(age, values, quiz):
     return finding("iron", "skipped", t("Low iron: not checked", "आयरन की कमी: जाँच नहीं हुई"), why([reason_en], [reason_hi]))
 
 
-def check(age, values, quiz):
+def check(age, values, quiz, previous=None):
     hb = values.get("hb", {}).get("value")
     shown_hb = f"{fmt(hb)} g/dL" if hb is not None else ""
 
@@ -186,8 +201,18 @@ def check(age, values, quiz):
                              f"यह {shown_hb} है। जो महिलाएं गर्भवती नहीं हैं, उनमें 12 से कम को एनीमिया (खून की कमी) कहते हैं। आयरन की कमी इसकी आम वजह है, पर अकेली वजह नहीं।"),
                            t("What is causing my anaemia, and which tests do I need?",
                              "मुझे एनीमिया क्यों है, और कौन से टेस्ट ज़रूरी हैं?")))
+    before = (previous or {}).get("hb", {}).get("value")
+    if hb is not None and before is not None and round(before - hb, 2) >= HB_DROP:
+        out.append(finding("drop", "ask", t("Your haemoglobin has dropped", "आपका हीमोग्लोबिन घटा है"),
+                           t(f"It was {fmt(before)} g/dL in your older report and is {shown_hb} now. A fall of 1 or more is bigger than the usual ups and downs, so it is worth mentioning even if the new number is in range.",
+                             f"पुरानी रिपोर्ट में यह {fmt(before)} g/dL था और अब {shown_hb} है। 1 या उससे ज़्यादा की गिरावट सामान्य उतार-चढ़ाव से बड़ी होती है, इसलिए नया नंबर सीमा में हो तब भी डॉक्टर को बताएं।"),
+                           t(f"My haemoglobin fell from {fmt(before)} to {fmt(hb)}. What could be causing it?",
+                             f"मेरा हीमोग्लोबिन {fmt(before)} से घटकर {fmt(hb)} हो गया है। इसकी वजह क्या हो सकती है?")))
     if any(k in values for k in ("hb", "mcv", "mch", "rdw", "ferritin")):
-        out.append(iron(age, values, quiz))
+        f = iron(age, values, quiz)
+        if used_model(age, values):
+            f["drivers"] = drivers(age, values)
+        out.append(f)
     if any(k in values and place(k, values[k]) == "below" for k in ("mcv", "mch")):
         out.append(finding("trait", "ask", t("Small red cells can also run in families", "छोटी लाल रक्त कोशिकाएं परिवार से भी आ सकती हैं"),
                            t("Low MCV or MCH is often low iron, but it can also be an inherited trait such as thalassaemia. A doctor can tell them apart.",
@@ -221,7 +246,7 @@ def thyroid(row):
     v = f"{fmt(row['value'])} µIU/mL"
     ask = t("My TSH is outside the lab's range. Do I need a repeat test or a free T4 test?",
             "मेरा TSH लैब की सीमा से बाहर है। क्या मुझे दोबारा टेस्ट या फ्री T4 टेस्ट करवाना चाहिए?")
-    if row.get("low") is None or row.get("high") is None:
+    if p not in ("above", "below") and (row.get("low") is None or row.get("high") is None):
         return finding("thyroid", "skipped", t("Thyroid: not checked", "थायरॉइड: जाँच नहीं हुई"),
                        t(f"Your TSH is {v}, but we need the lab's own range to compare it. You can go back and add it.",
                          f"आपका TSH {v} है, पर तुलना के लिए लैब की अपनी सीमा चाहिए। आप वापस जाकर उसे जोड़ सकती हैं।"))

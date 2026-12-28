@@ -62,6 +62,28 @@ def test_bad_input():
     assert post() == 200 and post(age=12) == 422 and post(values={"hb": {"value": 124}}) == 422
 
 
+def test_real_lab_layouts():
+    assert one("Mean Corp Hb Conc (MCHC) 33 g/dL", "hb") is None
+    assert one("Hemoglobin\nPhotometry\n12.2 g/dL 12-15", "hb") == 12.2
+    assert one("Haemoglobin (Colorimetric method 540nm) 12.8 g/dL 12 - 15", "hb") == 12.8
+    r = reader.parse("Haemoglobin 11.9 gm% M: 13-17 Female 12-15")["values"]["hb"]
+    assert (r["value"], r["low"], r["high"]) == (11.9, 12, 15)
+
+
+def test_older_report_and_model_reasons():
+    now, old = (upload((SAMPLES / f"hidden-low-iron{x}.pdf").read_bytes()).json()["values"] for x in ("", "-older"))
+    f = {x["id"]: x for x in checks.check(29, now, {}, old)}
+    assert "drop" in f and "drop" not in {x["id"] for x in checks.check(29, now, {}, now)}
+    assert {d["id"] for d in f["iron"]["drivers"]} == {"rdw", "hb", "cells", "age"}
+    assert "drivers" not in checks.check(60, now, {})[0]
+
+
+def test_text_from_a_large_pdf():
+    ask = lambda t: web.post("/api/text", json={"text": t})
+    assert ask("Haemoglobin 12.4 g/dL 12 - 15").json()["values"]["hb"]["value"] == 12.4
+    assert ask("nothing here").status_code == 422 and ask("x" * 300_001).status_code == 422
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

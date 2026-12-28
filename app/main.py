@@ -41,14 +41,18 @@ class Quiz(BaseModel):
     weight: Optional[float] = Field(None, ge=25, le=250)
 
 
+Values = dict[Literal["hb", "mcv", "mch", "rdw", "ferritin", "tsh"], Row]
+
+
 class Input(BaseModel):
     age: int = Field(ge=18, le=110)
-    values: dict[Literal["hb", "mcv", "mch", "rdw", "ferritin", "tsh"], Row]
+    values: Values
+    previous: Values = {}
     quiz: Quiz = Quiz()
 
     @model_validator(mode="after")
     def plausible(self):
-        for k, row in self.values.items():
+        for k, row in [*self.values.items(), *self.previous.items()]:
             low, high = reader.LIMITS[k]
             if not low <= row.value <= high:
                 raise ValueError(f"{k} is outside {low} to {high}")
@@ -75,10 +79,24 @@ def report(file: UploadFile = File(...)):
         raise HTTPException(422, str(e))
 
 
+class Text(BaseModel):
+    text: str = Field(max_length=300_000)
+
+
+@app.post("/api/text")
+def text(body: Text):
+    """For PDFs over the upload limit: the browser pulls out the text and sends only that."""
+    result = reader.parse(body.text)
+    if not result["values"]:
+        raise HTTPException(422, "empty")
+    return result
+
+
 @app.post("/api/check")
 def check(body: Input):
     values = {k: r.model_dump() for k, r in body.values.items()}
-    return {"findings": checks.check(body.age, values, body.quiz.model_dump()),
+    previous = {k: r.model_dump() for k, r in body.previous.items()}
+    return {"findings": checks.check(body.age, values, body.quiz.model_dump(), previous),
             "places": {k: checks.place(k, r) for k, r in values.items()}}
 
 

@@ -15,12 +15,13 @@ TSH = [("TSH (Ultrasensitive)", "µIU/mL", "0.40 - 4.20")]
 REPORTS = {
     # Slide 5: every value in range, yet close to the edges.
     "hidden-low-iron": ("Example A", 29, CBC, [12.4, 4.56, 37.4, 82.0, 27.2, 33.2, 14.3, 42.1, 6800, 2.61]),
+    "hidden-low-iron-older": ("Example A", 28, CBC, [13.5, 4.52, 40.0, 88.5, 29.9, 33.8, 13.0, 41.8, 7100, 2.48]),
     "very-low-hb": ("Example B", 36, CBC, [7.4, 3.72, 25.3, 68.0, 19.9, 29.2, 18.9, 47.2, 7200, 3.92]),
     "after-menopause": ("Example C", 61, CBC + TSH, [12.9, 4.35, 39.2, 90.1, 29.7, 32.9, 13.1, 43.0, 6100, 2.35, 7.80]),
 }
 
 
-def draw(path, name, age, rows, values):
+def draw(path, name, age, rows, values, date="20/12/2026"):
     c = canvas.Canvas(str(path), pagesize=A4, invariant=1)
     c.setTitle("Example blood report")
     w, h = A4
@@ -29,7 +30,7 @@ def draw(path, name, age, rows, values):
     c.line(48, h - 88, w - 48, h - 88)
     c.setFont("Helvetica", 10)
     c.drawString(48, h - 108, f"Patient: {name}"); c.drawString(300, h - 108, f"Age / Sex: {age} Years / Female")
-    c.drawString(48, h - 124, "Sample: EDTA whole blood"); c.drawString(300, h - 124, "Reported: 20/12/2026")
+    c.drawString(48, h - 124, "Sample: EDTA whole blood"); c.drawString(300, h - 124, f"Reported: {date}")
     y = h - 160
     c.setFillColor(colors.HexColor("#e6e6e6")); c.rect(48, y - 6, w - 96, 20, stroke=0, fill=1); c.setFillColor(colors.black)
     c.setFont("Helvetica-Bold", 10)
@@ -49,4 +50,4 @@ def draw(path, name, age, rows, values):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for slug, args in REPORTS.items():
-        draw(OUT / f"{slug}.pdf", *args)
+        draw(OUT / f"{slug}.pdf", *args, date="14/11/2025" if slug.endswith("older") else "20/12/2026")

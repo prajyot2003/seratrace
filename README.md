@@ -21,11 +21,12 @@ Or with Docker: `docker build -t seratrace . && docker run -p 8000:8000 seratrac
 
 ## How it works
 
-1. **Upload**: `app/reader.py` reads a PDF (pdfplumber) or a photo (PaddleOCR's models through RapidOCR). The file stays in memory and is never saved.
-2. **Confirm**: she fixes any number that was misread. Impossible numbers and g/L units are caught.
+1. **Upload**: `app/reader.py` reads a PDF (pdfplumber) or a photo (PaddleOCR's models through RapidOCR). The file stays in memory and is never saved. A PDF over 4 MB is read in the browser with PDF.js and only its text is sent.
+2. **Confirm**: she fixes any number that was misread. Impossible numbers and g/L units are caught. She can add an older report, and a haemoglobin fall of 1 g/dL or more becomes a question.
 3. **Quiz**: one question at a time, `static/app.js`.
 4. **Checks**: `app/checks.py`. Urgent signs, then haemoglobin below 8, then pregnancy, then everything else.
-5. **Doctor sheet**: one printable page in both languages.
+5. **Results**: each low-iron result shows what pushed the model, and Listen reads the page aloud with a voice on her own device.
+6. **Doctor sheet**: one printable page in both languages.
 
 All wording is fixed text in `static/text.js` and `app/checks.py`. No AI writes anything on the site.
 
@@ -59,4 +60,4 @@ Run the tests: `uv run --group test python -m tests.test_app`
 - Test the model on Indian women with both a blood count and ferritin.
 - A native Hindi speaker reads all the Hindi text.
 
-Fonts: Anek Latin and Anek Devanagari by Ek Type, SIL Open Font License.
+Fonts: Anek Latin and Anek Devanagari by Ek Type, SIL Open Font License. PDF.js by Mozilla, Apache 2.0.
