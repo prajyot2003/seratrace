@@ -378,6 +378,7 @@ function listen() {
   b.textContent = T("stop");
   parts.forEach((p, i) => { // short pieces: Chrome cuts long ones off
     const u = Object.assign(new SpeechSynthesisUtterance(p), { voice: voice(), lang: lang === "hi" ? "hi-IN" : "en-IN", rate: .95 });
+    u.onerror = () => { if (mine === turn) hush(); };
     if (i === parts.length - 1) u.onend = () => { if (mine === turn) hush(); };
     speechSynthesis.speak(u);
   });
