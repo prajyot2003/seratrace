@@ -2,6 +2,8 @@
 
 A mobile-first website that reads a woman's blood report, checks for hidden low iron and prepares questions for her doctor in Hindi and English. Made by TechTeam (Shivangi, Gunita Walia, Prajyot) for CodeSolstice 2026.
 
+Live site: https://seratrace.vercel.app
+
 It suggests questions. It does not diagnose. A doctor has not reviewed the rules yet.
 
 ## Run it
