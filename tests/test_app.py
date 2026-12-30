@@ -1,5 +1,6 @@
 """Run: python -m tests.test_app   (needs httpx)"""
 import ast
+import io
 import json
 import os
 import re
@@ -151,6 +152,18 @@ def test_chat_guardrails():
         assert topic("Help", "TOPIC: ok\n\n" + bad) == "unsafe", bad
     for fine in ("If you have anaemia, ask your doctor.", "Yours is 12 ng/mL, 27 pg and 12.4 g/dL.", "A normal value is under 100 mg/dL."):
         assert topic("Help", "TOPIC: ok\n\n" + fine) == "ok", fine
+
+
+def test_empty_model_answer_is_not_off_topic():
+    real, chat.urllib.request.urlopen = chat.urllib.request.urlopen, lambda *a, **k: io.BytesIO(
+        b'{"choices": [{"finish_reason": "length", "message": {"content": null}}]}')
+    os.environ |= {"CLOUDFLARE_ACCOUNT_ID": "test", "CLOUDFLARE_API_TOKEN": "test"}
+    chat._hits.clear()
+    try:
+        assert web.post("/api/chat", json={"messages": [{"role": "user", "content": "What is ferritin?"}]}).status_code == 503
+    finally:
+        chat.urllib.request.urlopen = real
+        del os.environ["CLOUDFLARE_ACCOUNT_ID"], os.environ["CLOUDFLARE_API_TOKEN"]
 
 
 def test_chat_safety_messages():

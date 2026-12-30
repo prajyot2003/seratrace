@@ -101,10 +101,15 @@ def slow_down(who, now=None):
 def ask_model(messages):
     req = urllib.request.Request(
         f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()}/ai/v1/chat/completions",
-        json.dumps({"model": MODEL, "messages": messages, "max_completion_tokens": 900, "temperature": 0.2}).encode(),
+        json.dumps({"model": MODEL, "messages": messages, "max_completion_tokens": 900, "temperature": 0.2,
+                    "chat_template_kwargs": {"enable_thinking": False, "thinking": False}}).encode(),
         {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN'].strip()}", "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)["choices"][0]["message"]["content"] or ""
+        choice = json.load(r)["choices"][0]
+    text = choice["message"].get("content")
+    if not text:  # hidden thinking used up the tokens: say "try again", not "off topic"
+        raise ValueError(f"empty answer, finish_reason {choice.get('finish_reason')}")
+    return text
 
 
 def about(report):
@@ -131,7 +136,7 @@ def answer(messages, lang, report=None):
     try:
         raw = ask_model([{"role": "system", "content": system}, *clean])
     except Exception as e:  # never log the question itself
-        print("chat model failed:", type(e).__name__, getattr(e, "code", ""))
+        print("chat model failed:", type(e).__name__, getattr(e, "code", ""), e if isinstance(e, ValueError) else "")
         if notice:
             return {"topic": "urgent", "notice": notice, "reply": ""}
         raise Down from None
