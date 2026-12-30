@@ -1,13 +1,18 @@
 // Every fixed sentence on the website: [English, Hindi]. Results text lives in app/checks.py.
+// The other languages are in lang/*.json, looked up by the English sentence.
+const LANGS = { en: "English", hi: "हिन्दी", bn: "বাংলা", mr: "मराठी", te: "తెలుగు", ta: "தமிழ்" };
 const TEXT = {
   hero: ["A normal blood report can still hide low iron.", "नॉर्मल ब्लड रिपोर्ट में भी आयरन की कमी छिपी हो सकती है।"],
   trace: ["12.4 g/dL. Marked normal.", "12.4 g/dL. रिपोर्ट में नॉर्मल।"],
   lead: ["Add your report, answer a one-minute quiz, and leave with clear questions for your doctor. For women aged 18 and over.",
          "अपनी रिपोर्ट जोड़ें, एक मिनट के सवालों के जवाब दें, और डॉक्टर से पूछने के लिए साफ़ सवाल पाएं। 18 साल या उससे बड़ी महिलाओं के लिए।"],
-  segReport: ["Your blood report", "आपकी ब्लड रिपोर्ट"], segReportHint: ["Add a PDF or photo", "PDF या फ़ोटो जोड़ें"],
+  dropT: ["Add your blood report", "अपनी ब्लड रिपोर्ट जोड़ें"], dropHint: ["PDF or photo. Lay the page flat, in good light, with the whole table in view.", "PDF या फ़ोटो। पेज को अच्छी रोशनी में सीधा रखें और पूरी टेबल दिखने दें।"],
+  dropHere: ["Or drag it here, or paste a screenshot", "या उसे यहाँ खींचें, या स्क्रीनशॉट पेस्ट करें"], dropNow: ["Drop it to start", "शुरू करने के लिए छोड़ें"],
+  pickFile: ["Choose a file", "फ़ाइल चुनें"], takePhoto: ["Take a photo", "फ़ोटो लें"], cancel: ["Cancel", "रद्द करें"],
+  stage1: ["Getting your file ready", "फ़ाइल तैयार हो रही है"], stage2: ["Reading the numbers", "नंबर पढ़े जा रहे हैं"], stage3: ["Found {n} values", "{n} नंबर मिले"],
   segExample: ["Or try an example", "या एक उदाहरण देखें"],
   ex1: ["Hidden low iron, age 29", "छिपी आयरन की कमी, उम्र 29"], ex2: ["Very low haemoglobin, age 36", "बहुत कम हीमोग्लोबिन, उम्र 36"], ex3: ["After menopause, age 61", "मेनोपॉज़ के बाद, उम्र 61"],
-  go: ["Read report", "रिपोर्ट पढ़ें"], reading: ["Reading…", "पढ़ रहे हैं…"],
+  reading: ["Reading…", "पढ़ रहे हैं…"],
   typeIn: ["No file? Type the numbers yourself", "फ़ाइल नहीं है? नंबर खुद लिखें"],
   story1: ["Four values. The lab marks every one as normal.", "चार नंबर। लैब ने सबको नॉर्मल बताया।"],
   story2: ["Look closer. All four sit close to an edge.", "ध्यान से देखें। चारों किनारे के पास हैं।"],
@@ -23,6 +28,8 @@ const TEXT = {
   privTitle: ["Your report stays yours", "आपकी रिपोर्ट आपकी ही रहती है"],
   priv: ["There is no login. The file is read in memory and dropped straight away, and nothing you enter is saved on our server.",
          "कोई लॉगिन नहीं है। फ़ाइल सिर्फ़ पढ़ी जाती है और तुरंत हटा दी जाती है, और आपकी लिखी कोई भी चीज़ हमारे सर्वर पर सेव नहीं होती।"],
+  privChat: ["The chat is the one exception. Your question, and any results you add to it, go to an AI model run by Cloudflare. Your photo or PDF is never sent there.",
+             "सिर्फ़ चैट इससे अलग है। आपका सवाल, और उसमें जोड़े गए नतीजे, Cloudflare के चलाए AI मॉडल को जाते हैं। आपकी फ़ोटो या PDF वहाँ कभी नहीं भेजी जाती।"],
   foot: ["SeraTrace suggests questions. It does not diagnose. It is a hackathon prototype and a doctor has not reviewed it yet.",
          "SeraTrace सवाल सुझाता है, बीमारी की पहचान नहीं करता। यह एक हैकाथॉन प्रोटोटाइप है और अभी किसी डॉक्टर ने इसे नहीं जाँचा है।"],
 
@@ -30,7 +37,7 @@ const TEXT = {
   confirmLead: ["Fix anything we misread. Leave a row empty if your report does not have it.", "जो गलत पढ़ा गया हो उसे ठीक करें। जो रिपोर्ट में नहीं है उसे खाली छोड़ दें।"],
   typeTitle: ["Type the numbers from your report", "रिपोर्ट से नंबर लिखें"],
   male: ["This report seems to belong to a man. SeraTrace is made for women.", "यह रिपोर्ट किसी पुरुष की लगती है। SeraTrace महिलाओं के लिए बना है।"],
-  age: ["Your age", "आपकी उम्र"], years: ["years", "साल"], labRange: ["Lab’s range", "लैब की सीमा"], to: ["to", "से"],
+  age: ["Your age", "आपकी उम्र"], years: ["years", "साल"], labRange: ["Lab’s range", "लैब की सीमा"],
   valueOf: ["{n}, value", "{n}, नंबर"], lowOf: ["{n}, lowest normal", "{n}, सबसे कम नॉर्मल"], highOf: ["{n}, highest normal", "{n}, सबसे ज़्यादा नॉर्मल"],
   confirmGo: ["Yes, these are right", "हाँ, ये सही हैं"], back: ["Back", "वापस"],
   needAge: ["Enter your age.", "अपनी उम्र लिखें।"], adult: ["SeraTrace is for women aged 18 and over. Please show this report to a doctor with a parent.", "SeraTrace 18 साल या उससे बड़ी महिलाओं के लिए है। यह रिपोर्ट माता-पिता के साथ डॉक्टर को दिखाएं।"],
@@ -44,7 +51,8 @@ const TEXT = {
   looked: ["What the model looked at", "मॉडल ने क्या देखा"],
   lookedNote: ["Compared with the average woman in the survey. Longer bars mattered more.", "सर्वे की औसत महिला से तुलना में। लंबी पट्टी का असर ज़्यादा रहा।"],
   toward: ["Points to low iron", "आयरन की कमी की ओर"], away: ["Points away", "उससे दूर"], little: ["little effect", "मामूली असर"],
-  gl: ["This looks like g/L. Use {v} g/dL", "यह g/L में लगता है। {v} g/dL लिखें"],
+  unitOf: ["{n}, unit", "{n}, इकाई"], unitFix: ["This looks like {u}. Switch to {u}", "यह {u} में लगता है। {u} चुनें"],
+  unitTip: ["Different unit on your report? Change it next to the number and we convert it.", "रिपोर्ट में इकाई अलग है? नंबर के पास उसे बदलें, हम हिसाब लगा देंगे।"],
   rangeBad: ["The range should go from low to high.", "सीमा कम से ज़्यादा की ओर होनी चाहिए।"],
 
   yes: ["Yes", "हाँ"], no: ["No", "नहीं"], maybe: ["Not sure", "पक्का नहीं"],
@@ -59,7 +67,7 @@ const TEXT = {
   q_protein: ["How often do you eat dal, milk, curd, paneer, eggs, fish or meat?", "आप दाल, दूध, दही, पनीर, अंडा, मछली या मांस कितनी बार खाती हैं?"],
   protein_often: ["Two or more times a day", "दिन में दो या ज़्यादा बार"], protein_daily: ["About once a day", "दिन में लगभग एक बार"], protein_rarely: ["Less than once a day", "दिन में एक बार से कम"],
   q_weight: ["What is your weight?", "आपका वज़न कितना है?"], h_weight: ["With your age, this gives a bone strength score.", "उम्र के साथ मिलाकर इससे हड्डियों का स्कोर निकलता है।"],
-  weightBad: ["Enter a weight between 25 and 250 kg.", "25 से 250 किलो के बीच वज़न लिखें।"], next: ["Continue", "आगे"],
+  weightBad: ["Enter a weight between {a} and {b} {u}.", "{a} से {b} {u} के बीच वज़न लिखें।"], next: ["Continue", "आगे"],
   progress: ["Quiz progress", "सवालों की प्रगति"],
 
   resUrgent: ["This comes first", "यह सबसे पहले"], resAsk1: ["One thing to ask your doctor", "डॉक्टर से पूछने की एक बात"], resAsk: ["{n} things to ask your doctor", "डॉक्टर से पूछने की {n} बातें"], resClear: ["Nothing stood out in these checks", "इन जाँचों में कुछ अलग नहीं दिखा"],
@@ -69,8 +77,26 @@ const TEXT = {
   yourValues: ["Your values", "आपके नंबर"], alsoLooked: ["Also looked at", "यह भी देखा"],
   usual: ["usual range", "आम सीमा"], noRange: ["no lab range", "लैब की सीमा नहीं"],
   sheetT: ["Your doctor sheet", "डॉक्टर के लिए आपकी शीट"], sheetLead: ["One page in both languages. Print it, or save it as a PDF from the print window.", "दोनों भाषाओं में एक पेज। इसे प्रिंट करें, या प्रिंट विंडो से PDF सेव करें।"],
-  print: ["Print or save PDF", "प्रिंट करें या PDF सेव करें"], share: ["Share questions", "सवाल भेजें"], copied: ["Copied", "कॉपी हो गया"], again: ["Check another report", "दूसरी रिपोर्ट देखें"],
+  print: ["Print or save PDF", "प्रिंट करें या PDF सेव करें"], share: ["Share another way", "किसी और तरह भेजें"],
+  sendT: ["Send your summary", "अपना सारांश भेजें"], sendLead: ["Your numbers and questions as a short message. WhatsApp opens with it ready, and you choose who gets it.", "आपके नंबर और सवाल, एक छोटे मैसेज में। WhatsApp इसके साथ खुलेगा, और किसे भेजना है यह आप चुनेंगी।"],
+  whatsapp: ["Send on WhatsApp", "WhatsApp पर भेजें"], copy: ["Copy summary", "सारांश कॉपी करें"],
+  sumT: ["My blood report", "मेरी ब्लड रिपोर्ट"], sumAge: ["Age {a}", "उम्र {a}"], sumRange: ["lab {r}", "लैब {r}"], sumAsk: ["Questions for my doctor", "डॉक्टर से मेरे सवाल"],
+  sumFoot: ["Made with SeraTrace. Suggested questions, not a diagnosis.", "SeraTrace से बना। ये सुझाए गए सवाल हैं, बीमारी की पहचान नहीं।"],
+  copied: ["Copied", "कॉपी हो गया"], again: ["Check another report", "दूसरी रिपोर्ट देखें"],
   call: ["Call 112", "112 पर कॉल करें"],
+
+  chatOpen: ["Ask a question", "सवाल पूछें"], chatT: ["Ask SeraTrace", "SeraTrace से पूछें"], close: ["Close", "बंद करें"], restart: ["Start over", "फिर से शुरू करें"],
+  chatHi: ["Hello! Ask me about your blood report, low iron, thyroid, bones, periods, or how to use this site. You can add a photo or PDF of a report too.",
+           "नमस्ते! अपनी ब्लड रिपोर्ट, आयरन की कमी, थायरॉइड, हड्डियों, पीरियड्स या इस साइट के बारे में पूछें। आप रिपोर्ट की फ़ोटो या PDF भी जोड़ सकती हैं।"],
+  chatNote: ["An AI writes these answers and it can be wrong. Questions and added results go to Cloudflare to be answered. Leave out names.", "ये जवाब AI लिखता है और वह गलत हो सकता है। सवाल और जोड़े गए नतीजे जवाब के लिए Cloudflare को जाते हैं। नाम न लिखें।"],
+  chatPh: ["Type your question", "अपना सवाल लिखें"], sendQ: ["Send", "भेजें"], attach: ["Add a photo or PDF", "फ़ोटो या PDF जोड़ें"], thinking: ["Thinking…", "सोच रहे हैं…"],
+  useMine: ["Add my results", "मेरे नतीजे जोड़ें"], mine: ["My results", "मेरे नतीजे"], remove: ["Remove {n}", "{n} हटाएं"],
+  s_mine: ["Explain my results", "मेरे नतीजे समझाएं"], s_ask: ["What should I ask my doctor?", "मुझे डॉक्टर से क्या पूछना चाहिए?"], s_ferritin: ["What is ferritin?", "फेरिटिन क्या है?"],
+  s_normal: ["Can iron be low if haemoglobin is normal?", "क्या हीमोग्लोबिन नॉर्मल होने पर भी आयरन कम हो सकता है?"], s_food: ["Which foods have iron?", "किन चीज़ों में आयरन होता है?"],
+  fileRead: ["I read these from your file. Do they match your report?", "मैंने आपकी फ़ाइल से ये पढ़े। क्या ये रिपोर्ट से मेल खाते हैं?"], fileCheck: ["Check these numbers fully", "इन नंबरों की पूरी जाँच करें"],
+  c_empty: ["I could not find blood count, ferritin or TSH values in this file. Try a clearer photo of that page.", "इस फ़ाइल में ब्लड काउंट, फेरिटिन या TSH के नंबर नहीं मिले। उस पेज की साफ़ फ़ोटो जोड़ें।"],
+  c_busy: ["That was a lot of questions. Wait a little and try again.", "बहुत सारे सवाल हो गए। थोड़ा रुककर फिर कोशिश करें।"],
+  c_down: ["The chat is not available right now. Please try again later.", "चैट अभी उपलब्ध नहीं है। कृपया बाद में कोशिश करें।"],
 
   e_locked: ["This PDF has a password. Save an unlocked copy, or add a photo of the report.", "इस PDF पर पासवर्ड है। बिना पासवर्ड वाली कॉपी सेव करें, या रिपोर्ट की फ़ोटो जोड़ें।"],
   e_broken: ["This PDF could not be opened. Try a photo of the report instead.", "यह PDF नहीं खुली। रिपोर्ट की फ़ोटो जोड़कर देखें।"],
@@ -97,3 +123,11 @@ const DECIDES = [
   [["PCOS and protein", "PCOS और प्रोटीन"], ["Your quiz answers, because a blood count cannot show them.", "आपके जवाबों से, क्योंकि ब्लड काउंट में ये नहीं दिखते।"]],
   [["Pregnancy", "गर्भावस्था"], ["The checks stop and we send you to your doctor, because healthy ranges change.", "जाँचें रुक जाती हैं और हम आपको डॉक्टर के पास भेजते हैं, क्योंकि सही सीमाएं बदल जाती हैं।"]],
 ];
+// The printed sheet: English, with her language beside it.
+const SHEET = {
+  forDoctor: ["For my doctor", "मेरे डॉक्टर के लिए"], name: ["Name", "नाम"], age: ["Age", "उम्र"],
+  pregnant_yes: ["Pregnant", "गर्भवती"], pregnant_maybe: ["May be pregnant", "शायद गर्भवती"], periods_stopped: ["After menopause", "मेनोपॉज़ के बाद"],
+  heavy_yes: ["Heavy periods", "ज़्यादा ब्लीडिंग"], irregular_yes: ["Irregular periods", "अनियमित पीरियड्स"], hair_yes: ["Extra hair or acne", "ज़्यादा बाल या मुंहासे"],
+  tired_yes: ["Tired on most days", "ज़्यादातर दिन थकान"], protein_rarely: ["Protein foods less than once a day", "प्रोटीन दिन में एक बार से कम"], urgent_yes: ["Urgent symptoms now", "अभी गंभीर लक्षण"],
+  weight: ["Weight {w} kg", "वज़न {w} किलो"], foot: ["These are suggested questions, not a diagnosis.", "ये सुझाए गए सवाल हैं, बीमारी की पहचान नहीं।"],
+};

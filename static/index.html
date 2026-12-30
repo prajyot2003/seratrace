@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SeraTrace</title>
-<meta name="description" content="Reads a woman's blood report, looks for hidden low iron and prepares questions for her doctor, in Hindi and English.">
+<meta name="description" content="Reads a woman's blood report, looks for hidden low iron and prepares questions for her doctor, in English, Hindi, Bengali, Marathi, Telugu and Tamil.">
 <meta name="theme-color" content="#ecede6">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -13,10 +13,7 @@
 <body>
 <header class="top">
   <a class="mark" href="./" id="home"><img src="icon.svg" alt="" width="22" height="26">SeraTrace</a>
-  <div class="lang" role="group" aria-label="Language / भाषा">
-    <button type="button" data-lang="en">English</button>
-    <button type="button" data-lang="hi" lang="hi">हिन्दी</button>
-  </div>
+  <select class="lang" id="lang" aria-label="Language / भाषा"></select>
 </header>
 
 <main id="landing">
@@ -25,24 +22,29 @@
     <div class="trace" aria-hidden="true"><i></i><b></b><span data-t="trace"></span></div>
     <div class="hero-foot">
       <p class="lead" data-t="lead"></p>
-      <form class="start" id="start">
-        <label class="seg file" for="file">
-          <span class="seg-k" data-t="segReport"></span>
-          <span class="seg-v" id="fileName" data-t="segReportHint"></span>
-          <input id="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">
-        </label>
-        <label class="seg">
-          <span class="seg-k" data-t="segExample"></span>
-          <select id="sample">
-            <option value="hidden-low-iron" data-t="ex1"></option>
-            <option value="very-low-hb" data-t="ex2"></option>
-            <option value="after-menopause" data-t="ex3"></option>
-          </select>
-        </label>
-        <button class="go" type="submit"><span data-t="go"></span></button>
-      </form>
-      <p class="under"><button type="button" class="link" id="typeIn" data-t="typeIn"></button></p>
+      <div class="drop" id="drop">
+        <div class="drop-idle">
+          <svg class="drop-art" viewBox="0 0 48 56" width="48" height="56" aria-hidden="true"><path d="M5 2h26l12 12v40H5z"/><path d="M31 2v12h12M13 25h22M13 33h22M13 41h13"/></svg>
+          <div class="drop-text"><h2 data-t="dropT"></h2><p class="quiet" data-t="dropHint"></p></div>
+          <div class="acts">
+            <label class="btn camera"><span data-t="takePhoto"></span><input type="file" accept="image/*" capture="environment" data-file></label>
+            <label class="btn pick"><span data-t="pickFile"></span><input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" data-file></label>
+            <span class="quiet drag-tip" data-t="dropHere"></span>
+          </div>
+        </div>
+        <div class="drop-over" aria-hidden="true"><strong data-t="dropNow"></strong></div>
+        <div class="drop-busy" id="busy" hidden>
+          <div class="peek" id="peek"></div>
+          <div><p class="peek-name" id="peekName"></p><p class="stage" id="stage" role="status"></p>
+            <button type="button" class="link" id="cancel" data-t="cancel"></button></div>
+        </div>
+      </div>
       <p class="error" id="error" role="alert" hidden></p>
+      <div class="examples"><span class="quiet" data-t="segExample"></span>
+        <button type="button" class="chip" data-sample="hidden-low-iron" data-t="ex1"></button>
+        <button type="button" class="chip" data-sample="very-low-hb" data-t="ex2"></button>
+        <button type="button" class="chip" data-sample="after-menopause" data-t="ex3"></button></div>
+      <p class="under"><button type="button" class="link" id="typeIn" data-t="typeIn"></button></p>
     </div>
   </section>
 
@@ -72,13 +74,31 @@
   <section class="block last">
     <h2 data-t="privTitle"></h2>
     <p class="lead" data-t="priv"></p>
+    <p class="lead" id="privChat" data-t="privChat" hidden></p>
   </section>
 </main>
 
 <main id="flow" hidden tabindex="-1"></main>
 
 <footer class="foot"><p data-t="foot"></p></footer>
+
+<button type="button" class="chat-open" id="chatOpen" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 4h16v12H11l-5 4v-4H4z"/></svg><span data-t="chatOpen"></span></button>
+<dialog class="chat" id="chat" aria-labelledby="chatT">
+  <header><h2 id="chatT" data-t="chatT"></h2><button type="button" class="link" id="chatNew" data-t="restart"></button><button type="button" class="x" id="chatClose" data-label="close">×</button></header>
+  <div class="log" id="log" role="log" aria-live="polite" tabindex="0" aria-labelledby="chatT"></div>
+  <div class="chips" id="chips"></div>
+  <form id="ask">
+    <div class="with" id="with"></div>
+    <div class="ask-row">
+      <label class="clip"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 5 5l-8.5 8.300a1.700 1.700 0 0 1-2.400-2.400L14.500 7.500"/></svg><input type="file" id="chatFile" data-label="attach" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+      <textarea id="question" rows="1" maxlength="600" data-label="chatPh"></textarea>
+      <button type="submit" class="send" data-label="sendQ"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7"/></svg></button>
+    </div>
+    <p class="quiet" data-t="chatNote"></p>
+  </form>
+</dialog>
 <script src="text.js"></script>
 <script src="app.js"></script>
+<script src="chat.js"></script>
 </body>
 </html>

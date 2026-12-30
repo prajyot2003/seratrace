@@ -81,25 +81,27 @@ def _row(key, rest):
     if not m:
         return None
     value = float(m[0])
-    scale = 1
+    scale, unit = 1, UNITS[key]
     if key == "hb":
         if re.search(r"mmol", rest, re.I):
-            scale = 1.611
+            scale, unit = 1.6114, "mmol/L"
         elif value >= 60 and "%" not in rest:  # reported in g/L: 124 instead of 12.4
-            scale = 0.1
+            scale, unit = 0.1, "g/L"
         elif re.search(r"%", rest) and not re.search(r"\bg(?:ms?|rams?)?\s*%", rest, re.I):
             return None  # a share of haemoglobin types, not the amount
     if key == "rdw" and re.search(r"\bfl\b", rest, re.I):
         return None  # RDW-SD
-    if scale != 1:
-        value, low, high = (x and round(x * scale, 1) for x in (value, low, high))
-    if not LIMITS[key][0] <= value <= LIMITS[key][1]:
-        return None
+    if key == "mch" and re.search(r"\bfmol\b", rest, re.I):
+        scale, unit = 16.114, "fmol"
     if key == "ferritin" and re.search(r"pmol", rest, re.I):
+        scale, unit = 1 / 2.247, "pmol/L"
+    if scale != 1:
+        value, low, high = (x and round(x * scale, 2) for x in (value, low, high))
+    if not LIMITS[key][0] <= value <= LIMITS[key][1]:
         return None
     if low is not None and high is not None and low >= high:
         low = high = None
-    return {"value": round(value, 3), "low": low, "high": high}
+    return {"value": round(value, 3), "low": low, "high": high, "unit": unit}  # unit: as printed; the numbers are already converted
 
 
 def parse(text):

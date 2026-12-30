@@ -3,14 +3,30 @@ const flow = $("#flow"), landing = $("#landing");
 const KEYS = ["hb", "mcv", "mch", "rdw", "ferritin", "tsh"];
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let lang = "en", meta = null;
-try { lang = localStorage.getItem("lang") || (navigator.language || "").startsWith("hi") && "hi" || "en"; } catch {}
+const MORE = {}; // languages loaded from lang/*.json
+const known = l => Object.hasOwn(LANGS, l) ? l : null;
+try { lang = known(localStorage.getItem("lang")) || known((navigator.language || "").slice(0, 2)) || "en"; } catch {}
 let S = fresh(); // everything the visitor enters lives here, in this tab only
 
-function fresh() { return { step: "home", q: 0, typed: false, male: false, age: "", rows: {}, old: null, sample: "", quiz: {}, result: null }; }
-const pick = p => p[lang === "hi" ? 1 : 0];
+function fresh() { return { step: "home", q: 0, typed: false, male: false, age: "", rows: {}, old: null, sample: "", quiz: {}, result: null, unit: {}, lb: false }; }
+const pick = (p, l = lang) => l === "hi" ? p[1] : MORE[l]?.[p[0]] ?? p[0];
 const T = (k, v = {}) => pick(TEXT[k]).replace(/\{(\w+)\}/g, (_, n) => v[n]);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = v => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
+
+// ---- units. S.rows always holds the standard unit (the first one); only what she sees and types is converted.
+const CONV = {
+  hb: { "g/dL": 1, "g/L": 10, "mmol/L": .6206 }, mcv: { fL: 1 }, mch: { pg: 1, fmol: .06206 }, rdw: { "%": 1 },
+  ferritin: { "ng/mL": 1, "µg/L": 1, "pmol/L": 2.247 }, tsh: { "µIU/mL": 1, "mIU/L": 1 },
+};
+const UNIT = Object.fromEntries(KEYS.map(k => [k, Object.keys(CONV[k])[0]]));
+const unitOf = k => S.unit[k] || UNIT[k];
+const round = (v, d) => +v.toFixed(d);
+function shown(k, v, u = unitOf(k)) { const f = CONV[k][u]; return v == null || f === 1 ? v : round(v * f, f < 1 ? 2 : 1); }
+function standard(k, v, u = unitOf(k)) { const f = CONV[k][u]; return v == null || f === 1 ? v : round(v / f, 2); }
+const fits = (k, v) => { const [a, b] = meta?.limits[k] || [0, 9999]; return v >= a && v <= b; };
+// "12.4 g/dL", and "(124 g/L)" after it when her report uses another unit
+const also = k => CONV[k][unitOf(k)] === 1 ? "" : ` (${shown(k, S.rows[k].value)} ${unitOf(k)})`;
 
 // ---- range bar: the lab's range fills the middle 60%, the dot is her value
 function spot(v, low, high) { return Math.max(3, Math.min(97, 20 + 60 * (v - low) / (high - low))); }
@@ -22,7 +38,6 @@ function bar(key, row, place) {
 
 // ---- landing
 const EXAMPLE = { hb: [12.4, 12, 15], mcv: [82, 80, 100], mch: [27.2, 27, 32], rdw: [14.3, 11.5, 14.5] };
-const UNIT = { hb: "g/dL", mcv: "fL", mch: "pg", rdw: "%", ferritin: "ng/mL", tsh: "µIU/mL" };
 
 function paintLanding() {
   $("#slip").innerHTML = Object.entries(EXAMPLE).map(([k, [value, low, high]]) =>
@@ -57,38 +72,57 @@ addEventListener("resize", scrub);
 const seen = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && e.target.classList.add("seen")), { threshold: .25 });
 document.querySelectorAll(".block").forEach(b => seen.observe(b));
 
+// ---- adding a report: button, camera, drag, paste or example
+const drop = $("#drop");
+let job = 0; // goes up on every new file or cancel, so a late answer is ignored
 function fail(code) {
   const el = $("#error");
   el.dataset.code = code;
   el.textContent = T(TEXT["e_" + code] ? "e_" + code : "e_net");
   el.hidden = false;
 }
-$("#file").addEventListener("change", e => {
-  const f = e.target.files[0];
+document.querySelectorAll("[data-file]").forEach(i => i.addEventListener("change", () => {
+  const f = i.files[0];
+  i.value = "";
+  if (f) readReport(f);
+}));
+const chatting = () => $("#chat").open;
+let drags = 0;
+const hasFile = e => [...e.dataTransfer?.types || []].includes("Files");
+addEventListener("dragenter", e => { if (hasFile(e) && ++drags) { document.body.classList.add("dragging"); } });
+addEventListener("dragleave", e => { if (hasFile(e) && --drags <= 0) { drags = 0; document.body.classList.remove("dragging"); } });
+addEventListener("dragover", e => { if (hasFile(e)) e.preventDefault(); });
+addEventListener("drop", e => {
+  if (!hasFile(e)) return;
+  e.preventDefault(); // never let the browser leave the page to open the file
+  drags = 0;
+  document.body.classList.remove("dragging");
+  take(e.dataTransfer.files[0]);
+});
+addEventListener("paste", e => { const f = e.clipboardData?.files[0]; if (f) { e.preventDefault(); take(f); } });
+function take(f) {
   if (!f) return;
-  delete $("#fileName").dataset.t;
-  $("#fileName").textContent = f.name;
-  $("#error").hidden = true;
-  readReport(f); // she chose a file, so start; no second tap needed
-});
-$("#start").addEventListener("submit", async e => {
-  e.preventDefault();
-  $("#error").hidden = true;
-  const f = $("#file").files[0];
-  if (f) return readReport(f);
+  if (chatting()) chatFile(f); else if (S.step === "home") readReport(f);
+}
+document.querySelectorAll("[data-sample]").forEach(b => b.addEventListener("click", async () => {
+  const mine = ++job;
   try {
-    const r = await fetch(`samples/${$("#sample").value}.pdf`);
+    const r = await fetch(`samples/${b.dataset.sample}.pdf`);
     if (!r.ok) throw 0;
-    readReport(await r.blob(), $("#sample").value);
+    const blob = await r.blob();
+    if (mine === job) readReport(new File([blob], b.textContent, { type: "application/pdf" }), b.dataset.sample);
   } catch { fail("net"); }
-});
-$("#sample").addEventListener("change", clearFile);
-$("#typeIn").addEventListener("click", () => { S = fresh(); S.typed = true; go("confirm"); });
+}));
+$("#cancel").addEventListener("click", () => { job++; idle(); });
+$("#typeIn").addEventListener("click", () => { job++; idle(); S = fresh(); S.typed = true; go("confirm"); });
 
-function clearFile() {
-  $("#file").value = "";
-  $("#fileName").dataset.t = "segReportHint";
-  $("#fileName").textContent = T("segReportHint");
+function stage(n, v) { const el = $("#stage"); el.dataset.n = n; el.textContent = T("stage" + n, v); }
+function idle() {
+  const img = $("#peek img");
+  if (img) URL.revokeObjectURL(img.src);
+  $("#peek").replaceChildren();
+  $("#busy").hidden = true;
+  drop.classList.remove("reading", "done");
 }
 async function shrink(file) { // phone photos are often over the upload limit
   if (!file.type.startsWith("image/")) return file;
@@ -112,9 +146,11 @@ function send(blob) {
   body.append("file", blob, "report");
   return post("api/report", body);
 }
-async function readFile(file) {
-  if (file.size > LIMIT && await file.slice(0, 1024).text().then(t => t.includes("%PDF"))) return readBigPdf(file);
-  return send(await shrink(file));
+async function readFile(file, sending = () => {}) {
+  if (file.size > LIMIT && await file.slice(0, 1024).text().then(t => t.includes("%PDF"))) return sending(), readBigPdf(file);
+  const small = await shrink(file);
+  sending();
+  return send(small);
 }
 // Real lab PDFs are often 5 to 10 MB of logos. Read those here and send only the text.
 async function readBigPdf(file) {
@@ -144,20 +180,30 @@ async function readBigPdf(file) {
   throw "empty";
 }
 async function readReport(file, sample = "") {
-  const form = $("#start");
-  if (form.classList.contains("busy")) return;
-  form.classList.add("busy");
-  $(".go span").textContent = T("reading");
+  const mine = ++job;
+  idle();
+  $("#error").hidden = true;
+  drop.classList.add("reading");
+  $("#busy").hidden = false;
+  $("#peekName").textContent = file.name;
+  if (file.type.startsWith("image/")) $("#peek").append(Object.assign(new Image(), { src: URL.createObjectURL(file), alt: "" }));
+  stage(1);
   try {
-    const d = await readFile(file);
+    const d = await readFile(file, () => { if (mine === job) stage(2); });
+    if (mine !== job) return;
+    stage(3, { n: Object.keys(d.values).length });
+    drop.classList.add("done");
+    await new Promise(ok => setTimeout(ok, 700)); // long enough to see that it worked
+    if (mine !== job) return;
     S = fresh();
-    Object.assign(S, { age: d.age ?? "", male: d.male, rows: d.values, sample });
+    fill(d);
+    S.sample = sample;
     go("confirm");
-  } catch (e) { fail(typeof e === "string" ? e : "net"); } finally {
-    form.classList.remove("busy");
-    $(".go span").textContent = T("go");
-    clearFile();
-  }
+  } catch (e) { if (mine === job) fail(typeof e === "string" ? e : "net"); } finally { if (mine === job) idle(); }
+}
+function fill(d) {
+  Object.assign(S, { age: d.age ?? "", male: d.male, rows: d.values });
+  for (const k in d.values) if (d.values[k].unit in CONV[k]) S.unit[k] = d.values[k].unit; // show the numbers as her report prints them
 }
 
 // ---- moving between steps. The phone's back button works too.
@@ -184,7 +230,8 @@ $("#home").addEventListener("click", e => { e.preventDefault(); if (S.step !== "
 function render() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = T(el.dataset.t); });
-  document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === lang));
+  document.querySelectorAll("[data-label]").forEach(el => { const l = T(el.dataset.label); el.setAttribute("aria-label", l); if (el.matches("textarea")) el.placeholder = l; });
+  $("#lang").value = lang;
   if (!$("#error").hidden) fail($("#error").dataset.code);
   const home = S.step === "home";
   landing.hidden = !home;
@@ -194,21 +241,28 @@ function render() {
   ({ confirm: viewConfirm, quiz: viewQuiz, results: viewResults })[S.step]();
   $("h1", flow)?.focus({ preventScroll: true });
 }
-document.querySelectorAll("[data-lang]").forEach(b => b.addEventListener("click", () => {
-  if (S.step === "confirm") keepInputs();
+$("#lang").innerHTML = Object.entries(LANGS).map(([k, n]) => `<option value="${k}" lang="${k}">${n}</option>`).join("");
+$("#lang").addEventListener("change", e => setLang(e.target.value));
+async function setLang(l) {
+  if (l !== "en" && l !== "hi" && !MORE[l]) {
+    try { const r = await fetch(`lang/${l}.json`); if (!r.ok) throw 0; MORE[l] = await r.json(); }
+    catch { l = MORE[lang] || lang === "hi" ? lang : "en"; }
+  }
+  if (S.step === "confirm" && $("#numbers")) keepInputs();
   hush();
-  lang = b.dataset.lang;
+  lang = l;
   try { localStorage.setItem("lang", lang); } catch {}
   render();
-}));
+  dispatchEvent(new Event("langchange"));
+}
 
 // ---- step 1: confirm the numbers
 function viewConfirm() {
   const field = (k, part, val, label) =>
-    `<input inputmode="decimal" autocomplete="off" data-k="${k}" data-part="${part}" value="${esc(val ?? "")}" aria-label="${esc(label)}">`;
+    `<input inputmode="decimal" autocomplete="off" data-k="${k}" data-part="${part}" value="${esc(shown(k, val) ?? "")}" aria-label="${esc(label)}">`;
   flow.innerHTML = `<section class="sheet confirm">
     <h1 tabindex="-1">${T(S.typed ? "typeTitle" : "confirmTitle")}</h1>
-    <p class="lead">${T("confirmLead")}</p>
+    <p class="lead">${T("confirmLead")} ${T("unitTip")}</p>
     ${S.male ? `<p class="callout warn">${T("male")}</p>` : ""}
     <div class="older">${S.old ? `<p>${T("olderOn")} <button type="button" class="link" id="oldOff">${T("olderOff")}</button></p>`
       : `<label class="link">${T("olderAsk")}<input type="file" id="oldFile" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
@@ -218,12 +272,13 @@ function viewConfirm() {
         <span class="val"><input id="age" inputmode="numeric" autocomplete="off" value="${esc(S.age)}"><small>${T("years")}</small></span><p class="msg" id="m-age" role="alert"></p></div>
       ${KEYS.map(k => { const r = S.rows[k] || {}, n = pick(NAMES[k]); return `<div class="row${r.value == null ? " empty" : ""}" id="r-${k}">
         <div><strong>${n}</strong><small>${pick(HINTS[k])}</small></div>
-        <span class="val">${field(k, "value", r.value, T("valueOf", { n }))}<small>${UNIT[k]}</small></span>
+        <span class="val">${field(k, "value", r.value, T("valueOf", { n }))}${unitPicker(k, n)}</span>
         <span class="rng"><small>${T("labRange")}</small>${field(k, "low", r.low, T("lowOf", { n }))}<small>–</small>${field(k, "high", r.high, T("highOf", { n }))}${S.old ? `<span class="was"><small>${T("older")}</small>${field(k, "old", S.old[k]?.value, T("olderOf", { n }))}</span>` : ""}</span>
         <p class="msg" id="m-${k}" role="alert"></p></div>`; }).join("")}
       <p class="msg" id="m-all" role="alert"></p>
       <div class="acts"><button class="btn" type="submit">${T("confirmGo")}<kbd>↵</kbd></button><button class="btn ghost" type="button" id="back">${T("back")}</button></div>
     </form></section>`;
+  flow.querySelectorAll("[data-unit]").forEach(s => { s.onchange = () => setUnit(s.dataset.unit, s.value); });
   const addOld = async get => {
     keepInputs();
     const box = $(".older"), step = S;
@@ -242,8 +297,26 @@ function viewConfirm() {
   else $("#oldFile").onchange = e => { const f = e.target.files[0]; if (f) addOld(() => f); };
   if ($("#oldSample")) $("#oldSample").onclick = () => addOld(() => fetch("samples/hidden-low-iron-older.pdf").then(r => { if (!r.ok) throw "net"; return r.blob(); }));
   $("#back").onclick = () => history.back();
-  $("#numbers").oninput = e => { const row = e.target.closest(".row"); $(".msg", row).textContent = ""; if (e.target.dataset.part === "value") row.classList.toggle("empty", !e.target.value); };
+  $("#numbers").oninput = e => { if (e.target.matches("select")) return; const row = e.target.closest(".row"); $(".msg", row).textContent = ""; if (e.target.dataset.part === "value") row.classList.toggle("empty", !e.target.value); };
   $("#numbers").onsubmit = e => { e.preventDefault(); if (checkInputs()) meta && S.rows.hb?.value < meta.hb_urgent ? finish() : go("quiz", 0); };
+}
+function unitPicker(k, n) {
+  const list = Object.keys(CONV[k]);
+  return list.length === 1 ? `<small>${list[0]}</small>`
+    : `<select class="unit" data-unit="${k}" aria-label="${esc(T("unitOf", { n }))}">${list.map(u => `<option${u === unitOf(k) ? " selected" : ""}>${u}</option>`).join("")}</select>`;
+}
+const cell = (k, part) => $(`[data-k=${k}][data-part=${part}]`, flow);
+function setUnit(k, to) {
+  const from = unitOf(k), typed = p => num(cell(k, p)?.value ?? "");
+  // If the number only makes sense in the new unit, she typed it as printed: keep it. Otherwise convert it.
+  const keep = v => v != null && !fits(k, standard(k, v, from)) && fits(k, standard(k, v, to));
+  for (const p of ["value", "low", "high", "old"]) { // each box on its own: a new number may sit beside a range that is already right
+    const v = typed(p);
+    if (v != null && !keep(v)) cell(k, p).value = shown(k, standard(k, v, from), to);
+  }
+  S.unit[k] = to;
+  $(`[data-unit=${k}]`).value = to;
+  $("#m-" + k).textContent = "";
 }
 function keepInputs() {
   S.age = $("#age").value;
@@ -251,8 +324,9 @@ function keepInputs() {
   if (S.old) S.old = {};
   flow.querySelectorAll("[data-k]").forEach(i => {
     if (!i.value.trim()) return;
-    if (i.dataset.part === "old") S.old[i.dataset.k] = { value: num(i.value) };
-    else (S.rows[i.dataset.k] ??= {})[i.dataset.part] = num(i.value);
+    const v = standard(i.dataset.k, num(i.value));
+    if (i.dataset.part === "old") S.old[i.dataset.k] = { value: v };
+    else (S.rows[i.dataset.k] ??= {})[i.dataset.part] = v;
   });
 }
 function checkInputs() {
@@ -265,18 +339,21 @@ function checkInputs() {
   else if (age < 18) bad("age", T("adult"), $("#age"));
   S.age = age ? Math.floor(age) : "";
   for (const k of KEYS) {
-    const r = S.rows[k], input = $(`[data-k=${k}][data-part=value]`), [a, b] = meta?.limits[k] || [0, 9999], was = S.old?.[k];
-    if (was && !(was.value >= a && was.value <= b)) bad(k, T("odd", { a, b, u: UNIT[k] }), $(`[data-k=${k}][data-part=old]`));
+    const r = S.rows[k], input = cell(k, "value"), u = unitOf(k), [a, b] = meta?.limits[k] || [0, 9999], was = S.old?.[k];
+    const odd = T("odd", { a: shown(k, a), b: shown(k, b), u });
+    if (was && !fits(k, was.value ?? NaN)) bad(k, odd, cell(k, "old"));
     if (!r) continue;
-    if (r.value == null) { if (input.value.trim()) bad(k, T("odd", { a, b, u: UNIT[k] }), input); else delete S.rows[k]; continue; }
-    if (r.value < a || r.value > b) {
-      bad(k, T("odd", { a, b, u: UNIT[k] }), input);
-      if (k === "hb" && r.value >= 30 && r.value <= 200) {
-        const v = +(r.value / 10).toFixed(1), fix = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: T("gl", { v }) });
-        fix.onclick = () => { input.value = v; $("#m-hb").textContent = ""; input.focus(); };
-        $("#m-hb").replaceChildren(fix);
+    if (r.value == null) { if (input.value.trim()) bad(k, odd, input); else delete S.rows[k]; continue; }
+    if (!fits(k, r.value)) {
+      bad(k, odd, input);
+      const better = Object.keys(CONV[k]).find(x => CONV[k][x] !== CONV[k][u] && fits(k, standard(k, num(input.value), x)));
+      if (better) {
+        const fix = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: T("unitFix", { u: better }) });
+        fix.onclick = () => { setUnit(k, better); input.focus(); };
+        $("#m-" + k).replaceChildren(fix);
       }
-    } else if (r.low != null && r.high != null && r.low >= r.high) bad(k, T("rangeBad"), $(`[data-k=${k}][data-part=low]`));
+    } else if (r.low != null && r.high != null && r.low >= r.high) bad(k, T("rangeBad"), cell(k, "low"));
+    else if (r.high != null && !fits(k, r.high)) bad(k, odd, cell(k, "high")); // a range left in another unit
   }
   if (!first && !Object.keys(S.rows).length) bad("all", T("needOne"), $("[data-k=hb]"));
   first?.focus();
@@ -305,18 +382,28 @@ function viewQuiz() {
     <div class="q"><h1 tabindex="-1" id="qh">${T("q_" + q.k)}</h1>${hint}</div>
     ${q.o ? `<div class="opts" role="group" aria-labelledby="qh">${q.o.map((o, n) =>
       `<button type="button" class="opt" data-o="${o}" aria-pressed="${S.quiz[q.k] === o}"><kbd>${n + 1}</kbd>${T(q.own ? `${q.k}_${o}` : o)}</button>`).join("")}</div>`
-    : `<form id="wf" class="opts" novalidate><span class="val big"><input id="weight" inputmode="decimal" autocomplete="off" aria-labelledby="qh" value="${esc(S.quiz.weight ?? "")}"><small>kg</small></span>
+    : `<form id="wf" class="opts" novalidate><span class="val big"><input id="weight" inputmode="decimal" autocomplete="off" aria-labelledby="qh" value="${esc(S.quiz.weight == null ? "" : S.lb ? round(S.quiz.weight / KG, 1) : S.quiz.weight)}"><select class="unit" id="wu" aria-label="${esc(T("unitOf", { n: T("q_weight") }))}"><option>kg</option><option${S.lb ? " selected" : ""}>lb</option></select></span>
        <p class="msg" role="alert"></p><button class="btn">${T("next")}</button></form>`}
   </section>`;
   $("#back").onclick = () => history.back();
   flow.querySelectorAll(".opt").forEach(b => { b.onclick = () => answer(q.k, b.dataset.o, b); });
-  if (!q.o) $("#wf").onsubmit = e => {
+  if (q.o) return;
+  $("#wu").onchange = e => {
+    const v = num($("#weight").value);
+    S.lb = e.target.value === "lb";
+    if (v) $("#weight").value = round(S.lb ? v / KG : v * KG, 1);
+  };
+  $("#wf").onsubmit = e => {
     e.preventDefault();
-    const w = num($("#weight").value);
-    if (!w || w < 25 || w > 250) { $(".msg", flow).textContent = T("weightBad"); return $("#weight").focus(); }
+    const v = num($("#weight").value), w = v && S.lb ? round(v * KG, 1) : v;
+    if (!w || w < 25 || w > 250) {
+      $(".msg", flow).textContent = T("weightBad", S.lb ? { a: 56, b: 551, u: "lb" } : { a: 25, b: 250, u: "kg" });
+      return $("#weight").focus();
+    }
     answer(q.k, w);
   };
 }
+const KG = .45359; // one pound
 let busy = false;
 function answer(k, v, button) {
   if (busy) return;
@@ -335,7 +422,7 @@ function answer(k, v, button) {
   }, button && !calm ? 260 : 0);
 }
 addEventListener("keydown", e => {
-  if (S.step !== "quiz" || e.metaKey || e.ctrlKey || e.altKey || e.target.matches("input")) return;
+  if (S.step !== "quiz" || e.metaKey || e.ctrlKey || e.altKey || chatting() || e.target.matches("input, select")) return;
   const b = flow.querySelectorAll(".opt")[+e.key - 1];
   if (b) b.click();
 });
@@ -377,7 +464,7 @@ function listen() {
   const mine = turn, parts = [$("h1", flow).textContent, ...S.result.findings.flatMap(f => [f.title[lang], f.why[lang], f.ask ? `${T("askDoctor")}. ${f.ask[lang]}` : ""])].filter(Boolean);
   b.textContent = T("stop");
   parts.forEach((p, i) => { // short pieces: Chrome cuts long ones off
-    const u = Object.assign(new SpeechSynthesisUtterance(p), { voice: voice(), lang: lang === "hi" ? "hi-IN" : "en-IN", rate: .95 });
+    const u = Object.assign(new SpeechSynthesisUtterance(p), { voice: voice(), lang: lang + "-IN", rate: .95 });
     u.onerror = () => { if (mine === turn) hush(); };
     if (i === parts.length - 1) u.onend = () => { if (mine === turn) hush(); };
     speechSynthesis.speak(u);
@@ -409,43 +496,64 @@ function viewResults() {
     ${urgent.length ? "" : `<p class="lead">${T(ask.length ? "resLead" : "clearLead")}</p>`}
     ${[...urgent, ...ask].map(card).join("")}
     <h3>${T("yourValues")}</h3>
-    <div class="props">${KEYS.filter(k => S.rows[k]).map(k => { const r = S.rows[k]; return `<div><span>${pick(NAMES[k])}</span><strong>${r.value} <small>${UNIT[k]}</small></strong><span class="r">${rangeText(k, r)}${was(k) != null ? ` · ${T("was", { v: was(k) })}` : ""}</span>${bar(k, r, places[k])}</div>`; }).join("")}</div>
+    <div class="props">${KEYS.filter(k => S.rows[k]).map(k => { const r = S.rows[k]; return `<div><span>${pick(NAMES[k])}</span><strong>${r.value} <small>${UNIT[k]}${also(k)}</small></strong><span class="r">${rangeText(k, r)}${was(k) != null ? ` · ${T("was", { v: was(k) })}` : ""}</span>${bar(k, r, places[k])}</div>`; }).join("")}</div>
     ${rest.length ? `<h3>${T("alsoLooked")}</h3>${rest.map(f => `<details class="line"><summary>${esc(f.title[lang])}</summary><p>${esc(f.why[lang])}</p>${f.id === "iron" && a && f.drivers ? `<p class="quiet">${T("accBig", a)}</p>` : ""}</details>${f.drivers ? drivers(f.drivers).replace("<details>", '<details class="line">') : ""}`).join("")}` : ""}
     <div class="sheet-head"><div><h3>${T("sheetT")}</h3><p class="quiet">${T("sheetLead")}</p></div>
-      <div class="acts"><button class="btn" id="print">${T("print")}</button><button class="btn ghost" id="share">${T("share")}</button></div></div>
+      <div class="acts"><button class="btn" id="print">${T("print")}</button></div></div>
     ${doctorSheet(F, quiz)}
+    <div class="sheet-head send-on"><div><h3>${T("sendT")}</h3><p class="quiet">${T("sendLead")}</p></div>
+      <div class="acts"><a class="btn wa" id="wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(summary(F))}">${T("whatsapp")}</a>
+        <button class="btn ghost" id="copy">${T("copy")}</button>${navigator.share ? `<button class="btn ghost" id="share">${T("share")}</button>` : ""}</div></div>
     <p class="under"><button class="link" id="again">${T("again")}</button></p>
   </section>`;
   $("#listen").onclick = listen;
   $("#print").onclick = () => print();
   $("#again").onclick = () => { S = fresh(); go("home"); };
-  $("#share").onclick = async e => {
-    const text = F.filter(f => f.ask).map(f => `${f.ask.en}\n${f.ask.hi}`).join("\n\n") || F.map(f => f.why[lang]).join("\n");
-    try {
-      if (navigator.share) await navigator.share({ title: "SeraTrace", text });
-      else { await navigator.clipboard.writeText(text); e.target.textContent = T("copied"); }
-    } catch {}
-  };
+  $("#copy").onclick = async e => { if (await copyText(summary(F))) e.target.textContent = T("copied"); };
+  if ($("#share")) $("#share").onclick = () => navigator.share({ title: "SeraTrace", text: summary(F) }).catch(() => {});
+}
+// Short on purpose: WhatsApp opens from a link, and links have a length limit.
+function summary(F) {
+  const range = r => r.low != null && r.high != null ? ` (${T("sumRange", { r: `${r.low}–${r.high}` })})` : "";
+  const urgent = F.filter(f => f.level === "urgent"), ask = F.filter(f => f.ask);
+  return [`*${T("sumT")}*`, T("sumAge", { a: S.age }),
+    ...KEYS.filter(k => S.rows[k]).map(k => `${pick(NAMES[k])}: ${S.rows[k].value} ${UNIT[k]}${range(S.rows[k])}`),
+    ...urgent.map(f => `\n*${f.title[lang]}*`),
+    ...ask.length ? [`\n*${T("sumAsk")}*`, ...ask.map((f, i) => `${i + 1}. ${f.ask[lang]}`)] : [],
+    `\n${T("sumFoot")}`].join("\n");
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const box = Object.assign(document.createElement("textarea"), { value: text }); // no clipboard access on plain http, such as a phone on the same Wi-Fi
+  document.body.append(box);
+  box.select();
+  const ok = document.execCommand("copy");
+  box.remove();
+  return ok;
 }
 function doctorSheet(F, quiz) {
-  const both = k => `${TEXT[k][0]} <span lang="hi">/ ${TEXT[k][1]}</span>`;
-  const said = [["pregnant", "yes", "Pregnant", "गर्भवती"], ["pregnant", "maybe", "May be pregnant", "शायद गर्भवती"], ["periods", "stopped", "After menopause", "मेनोपॉज़ के बाद"],
-    ["heavy", "yes", "Heavy periods", "ज़्यादा ब्लीडिंग"], ["irregular", "yes", "Irregular periods", "अनियमित पीरियड्स"], ["hair", "yes", "Extra hair or acne", "ज़्यादा बाल या मुंहासे"],
-    ["tired", "yes", "Tired on most days", "ज़्यादातर दिन थकान"], ["protein", "rarely", "Protein foods less than once a day", "प्रोटीन दिन में एक बार से कम"], ["urgent", "yes", "Urgent symptoms now", "अभी गंभीर लक्षण"]]
-    .filter(([k, v]) => quiz[k] === v);
-  if (quiz.weight) said.push([, , `Weight ${quiz.weight} kg`, `वज़न ${quiz.weight} किलो`]);
+  const L = lang === "en" ? "hi" : lang; // English for the doctor, and her language beside it
+  const mine = (text, wrap = x => x) => `<span lang="${L}">${wrap(esc(text))}</span>`;
+  const two = (k, v = {}) => { const put = x => x.replace("{w}", v.w); return [put(SHEET[k][0]), put(pick(SHEET[k], L))]; };
+  const said = ["pregnant_yes", "pregnant_maybe", "periods_stopped", "heavy_yes", "irregular_yes", "hair_yes", "tired_yes", "protein_rarely", "urgent_yes"]
+    .filter(x => { const [k, v] = x.split("_"); return quiz[k] === v; }).map(x => two(x));
+  if (quiz.weight) said.push(two("weight", { w: quiz.weight }));
   const qs = F.filter(f => f.ask);
-  return `<section class="doc" id="doc" aria-label="${T("sheetT")}">
-    <header><div><b>For my doctor</b><b lang="hi">मेरे डॉक्टर के लिए</b></div><span>${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span></header>
-    <p class="who"><span>Name / <span lang="hi">नाम</span></span><i></i><span>Age / <span lang="hi">उम्र</span> <b>${S.age}</b></span></p>
+  return `<section class="doc" id="doc" lang="en" aria-label="${T("sheetT")}">
+    <header><div><b>${two("forDoctor")[0]}</b><b lang="${L}">${two("forDoctor")[1]}</b></div><span>${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</span></header>
+    <p class="who"><span>Name / ${mine(two("name")[1])}</span><i></i><span>Age / ${mine(two("age")[1])} <b>${S.age}</b></span></p>
     <table><thead><tr><th>Test</th><th>Result</th>${S.old ? "<th>Older report</th>" : ""}<th>Lab’s range</th></tr></thead><tbody>
-      ${KEYS.filter(k => S.rows[k]).map(k => { const r = S.rows[k], p = S.result.places[k]; return `<tr><td>${NAMES[k][0]}</td><td><b>${r.value}</b> ${UNIT[k]}${p === "below" ? " ↓" : p === "above" ? " ↑" : ""}</td>${S.old ? `<td>${was(k) ?? "–"}</td>` : ""}<td>${r.low != null && r.high != null ? `${r.low} – ${r.high}` : r.high != null ? `< ${r.high}` : r.low != null ? `> ${r.low}` : "not printed"}</td></tr>`; }).join("")}
+      ${KEYS.filter(k => S.rows[k]).map(k => { const r = S.rows[k], p = S.result.places[k]; return `<tr><td>${NAMES[k][0]}</td><td><b>${r.value}</b> ${UNIT[k]}${p === "below" ? " ↓" : p === "above" ? " ↑" : ""}${also(k)}</td>${S.old ? `<td>${was(k) ?? "–"}</td>` : ""}<td>${r.low != null && r.high != null ? `${r.low} – ${r.high}` : r.high != null ? `< ${r.high}` : r.low != null ? `> ${r.low}` : "not printed"}</td></tr>`; }).join("")}
     </tbody></table>
-    ${said.length ? `<p class="said"><b>She reports:</b> ${said.map(s => `${s[2]} <span lang="hi">(${s[3]})</span>`).join(", ")}</p>` : ""}
-    ${qs.length ? `<ol>${qs.map(f => `<li><p>${esc(f.ask.en)}</p><p lang="hi">${esc(f.ask.hi)}</p></li>`).join("")}</ol>` : F.map(f => `<p class="said"><b>${esc(f.title.en)}</b> <span lang="hi">/ ${esc(f.title.hi)}</span></p>`).join("")}
-    <footer>Made with SeraTrace from numbers she confirmed. Suggested questions, not a diagnosis. <span lang="hi">ये सुझाए गए सवाल हैं, बीमारी की पहचान नहीं।</span></footer>
+    ${said.length ? `<p class="said"><b>She reports:</b> ${said.map(([en, own]) => `${en} ${mine(own, x => `(${x})`)}`).join(", ")}</p>` : ""}
+    ${qs.length ? `<ol>${qs.map(f => `<li><p>${esc(f.ask.en)}</p><p lang="${L}">${esc(f.ask[L])}</p></li>`).join("")}</ol>` : F.map(f => `<p class="said"><b>${esc(f.title.en)}</b> ${mine(f.title[L], x => `/ ${x}`)}</p>`).join("")}
+    <footer>Made with SeraTrace from numbers she confirmed. Suggested questions, not a diagnosis. ${mine(two("foot")[1])}</footer>
   </section>`;
 }
 
-render();
-fetch("api/meta").then(r => r.json()).then(m => { meta = m; if (S.step === "home") paintLanding(); }).catch(() => {});
+setLang(lang);
+fetch("api/meta").then(r => r.json()).then(m => {
+  meta = m;
+  $("#chatOpen").hidden = $("#privChat").hidden = !m.chat; // no key on the server, no chat button
+  if (S.step === "home") paintLanding();
+}).catch(() => {});

@@ -1,12 +1,12 @@
-"""SeraTrace web server. Reports are read in memory and never saved."""
+"""SeraTrace web server. Reports and chats are handled in memory and never saved."""
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from . import checks, reader
+from . import chat, checks, reader
 
 MAX_BYTES = 4 * 1024 * 1024
 app = FastAPI(title="SeraTrace", docs_url=None, redoc_url=None)
@@ -65,7 +65,7 @@ class Input(BaseModel):
 def meta():
     m = checks.MODEL or {}
     return {"limits": reader.LIMITS, "units": reader.UNITS, "usual": reader.USUAL,
-            "hb_urgent": checks.HB_URGENT, "accuracy": m.get("metrics")}
+            "hb_urgent": checks.HB_URGENT, "chat": chat.ready(), "accuracy": m.get("metrics")}
 
 
 @app.post("/api/report")
@@ -98,6 +98,41 @@ def check(body: Input):
     previous = {k: r.model_dump() for k, r in body.previous.items()}
     return {"findings": checks.check(body.age, values, body.quiz.model_dump(), previous),
             "places": {k: checks.place(k, r) for k, r in values.items()}}
+
+
+class Message(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2500)
+
+
+class ChatReport(Input):
+    age: Optional[int] = Field(None, ge=18, le=110)
+
+
+class Question(BaseModel):
+    lang: Literal[tuple(chat.NAMES)] = "en"
+    messages: list[Message] = Field(min_length=1, max_length=10)
+    report: Optional[ChatReport] = None
+
+    @model_validator(mode="after")
+    def hers(self):
+        last = self.messages[-1]
+        if last.role != "user" or len(last.content) > 600:
+            raise ValueError("the last message must be a question of up to 600 characters")
+        return self
+
+
+@app.post("/api/chat")
+def ask(body: Question, request: Request):
+    if not chat.ready():
+        raise HTTPException(503, "down")
+    try:
+        chat.slow_down(request.headers.get("x-real-ip") or (request.client.host if request.client else ""))
+        return chat.answer([m.model_dump() for m in body.messages], body.lang, body.report and body.report.model_dump())
+    except chat.Busy:
+        raise HTTPException(429, "busy")
+    except chat.Down:
+        raise HTTPException(503, "down")
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True))

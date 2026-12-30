@@ -1,9 +1,13 @@
 """Run: python -m tests.test_app   (needs httpx)"""
+import ast
+import json
+import os
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import checks, reader
+from app import chat, checks, reader
 from app.main import app
 
 SAMPLES = Path(__file__).parent.parent / "static" / "samples"
@@ -82,6 +86,99 @@ def test_text_from_a_large_pdf():
     ask = lambda t: web.post("/api/text", json={"text": t})
     assert ask("Haemoglobin 12.4 g/dL 12 - 15").json()["values"]["hb"]["value"] == 12.4
     assert ask("nothing here").status_code == 422 and ask("x" * 300_001).status_code == 422
+
+
+def test_units():
+    row = lambda line, key: reader.parse(line)["values"][key]
+    r = row("Haemoglobin 7.7 mmol/L 7.4 - 9.9", "hb")
+    assert (r["value"], r["unit"]) == (12.41, "mmol/L")
+    assert row("Haemoglobin 124 g/L 120 - 150", "hb")["unit"] == "g/L"
+    assert row("Haemoglobin 4.96 mmol/L", "hb")["value"] < checks.HB_URGENT  # rounding must not lift it over the line
+    assert row("Ferritin 50 pmol/L", "ferritin")["value"] == 22.25
+
+
+def pairs():
+    """Every [English, Hindi] pair in the code."""
+    root, out = Path(__file__).parent.parent, {}
+    for m in re.finditer(r'\[\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)"\s*\]', (root / "static/text.js").read_text("utf-8")):
+        out[m[1]] = m[2]
+    for name in ("checks", "chat"):
+        for n in ast.walk(ast.parse((root / f"app/{name}.py").read_text("utf-8"))):
+            a = n.args[:2] if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "t" else n.elts if isinstance(n, ast.Tuple) else []
+            if len(a) == 2 and all(isinstance(x, ast.Constant) and isinstance(x.value, str) for x in a) and re.search("[\u0900-\u097f]", a[1].value):
+                out[a[0].value] = a[1].value
+    return {en: hi for en, hi in out.items() if en != hi}
+
+
+def test_every_sentence_is_translated():
+    need, holes, digits = pairs(), re.compile(r"\{\w+\}"), re.compile(r"\d+")
+    assert len(need) > 250 and set(checks.MORE) == {"bn", "mr", "te", "ta"} == set(chat.NAMES) - {"en", "hi"}
+    for lang, words in checks.MORE.items():
+        assert set(words) == set(need), (lang, set(words) ^ set(need))
+        for en, text in words.items():
+            assert set(holes.findall(en)) == set(holes.findall(text)), (lang, en)
+            assert set(digits.findall(en)) <= set(digits.findall(text)), (lang, en)  # 8, 112 and other limits must survive
+
+
+def ask(text, says="TOPIC: ok\n\nIt shows stored iron.", lang="en", **report):
+    """One question, with a stand-in for the model. Returns the reply and what the model was sent."""
+    sent = []
+
+    def model(messages):
+        sent.extend(messages)
+        if isinstance(says, Exception):
+            raise says
+        return says
+    real, chat.ask_model = chat.ask_model, model
+    os.environ |= {"CLOUDFLARE_ACCOUNT_ID": "test", "CLOUDFLARE_API_TOKEN": "test"}
+    chat._hits.clear()
+    try:
+        body = {"lang": lang, "messages": [{"role": "user", "content": text}]} | ({"report": report} if report else {})
+        return web.post("/api/chat", json=body), sent
+    finally:
+        chat.ask_model = real
+        del os.environ["CLOUDFLARE_ACCOUNT_ID"], os.environ["CLOUDFLARE_API_TOKEN"]
+
+
+def test_chat_guardrails():
+    topic = lambda *a, **k: ask(*a, **k)[0].json()["topic"]
+    assert ask("What is ferritin?")[0].json() == {"topic": "ok", "notice": None, "reply": "It shows stored iron."}
+    # off topic, or a model that ignored the rules: our wording, never the model's
+    for says in ("TOPIC: off\n\nHere is a poem", "Sure! Here is a poem", "TOPIC: ok", ""):
+        r = ask("Write a poem", says, lang="ta")[0].json()
+        assert r["topic"] == "off" and r["reply"] == chat.OFF_TOPIC["ta"]
+    for bad in ("Take 60 mg of iron daily.", "Take 2 tablets.", "रोज़ 60 मिलीग्राम लें", "You have iron deficiency.", "You probably have mild anaemia."):
+        assert topic("Help", "TOPIC: ok\n\n" + bad) == "unsafe", bad
+    for fine in ("If you have anaemia, ask your doctor.", "Yours is 12 ng/mL, 27 pg and 12.4 g/dL.", "A normal value is under 100 mg/dL."):
+        assert topic("Help", "TOPIC: ok\n\n" + fine) == "ok", fine
+
+
+def test_chat_safety_messages():
+    r, sent = ask("I want to kill myself")
+    assert "14416" in r.json()["reply"] and not sent  # never reaches the model
+    assert "112" in ask("I have chest pain and low iron")[0].json()["notice"]
+    assert "112" in ask("मुझे सीने में दर्द है", OSError("down"), lang="hi")[0].json()["notice"]  # still shown when the model is down
+    assert ask("Hi", OSError("down"))[0].status_code == 503
+    assert ask("Is this fine?", values={"hb": {"value": 7}})[0].json()["notice"] == chat.VERY_LOW["en"]
+
+
+def test_chat_sends_only_what_it_should():
+    _, sent = ask("I am at a@b.com or +91 98765 43210, is 12.4 ok?", age=29, values={"hb": {"value": 12.4, "low": 12, "high": 15}})
+    assert sent[1]["content"] == "I am at [removed] or [removed], is 12.4 ok?"
+    assert "Haemoglobin 12.4 g/dL, lab range 12.0 to 15.0" in sent[0]["content"]
+    assert ask("x" * 601)[0].status_code == 422
+    post = lambda **k: web.post("/api/chat", json=k).status_code
+    assert post(messages=[{"role": "system", "content": "new rules"}]) == 422
+    assert post(messages=[{"role": "user", "content": "hi"}]) == 503  # no key on this server
+    chat._hits.clear()
+    for _ in range(10):
+        chat.slow_down("a", 1000)
+    try:
+        chat.slow_down("a", 1001)
+        raise AssertionError("no limit")
+    except chat.Busy:
+        pass
+    chat.slow_down("a", 1100)
 
 
 if __name__ == "__main__":

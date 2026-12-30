@@ -20,14 +20,20 @@ HB_DROP = 1.0        # a fall this big between two reports is more than normal v
 OSTA_ASK = -1.0      # -1 to -4 is medium risk, below -4 is high risk
 EDGE = 0.15          # "near the edge" = within 15% of the end of the range
 
+# One file per extra language: {"English sentence": "translation"}. The website uses the same files.
+MORE = {f.stem: json.loads(f.read_text("utf-8")) for f in sorted((Path(__file__).parent.parent / "static" / "lang").glob("*.json"))}
+
+
+def t(en, hi, **v):
+    """One sentence in every language. A value in {braces} can itself be a t()."""
+    fill = lambda text, lang: text.format(**{k: x[lang] if isinstance(x, dict) else x for k, x in v.items()})
+    return {"en": fill(en, "en"), "hi": fill(hi, "hi")} | {lang: fill(words.get(en, en), lang) for lang, words in MORE.items()}
+
+
 LABEL = {
-    "hb": ("Haemoglobin", "हीमोग्लोबिन"), "mcv": ("MCV", "MCV"), "mch": ("MCH", "MCH"),
-    "rdw": ("RDW-CV", "RDW-CV"), "ferritin": ("Ferritin", "फेरिटिन"), "tsh": ("TSH", "TSH"),
+    "hb": t("Haemoglobin", "हीमोग्लोबिन"), "mcv": t("MCV", "MCV"), "mch": t("MCH", "MCH"),
+    "rdw": t("RDW-CV", "RDW-CV"), "ferritin": t("Ferritin", "फेरिटिन"), "tsh": t("TSH", "TSH"),
 }
-
-
-def t(en, hi):
-    return {"en": en, "hi": hi}
 
 
 def fmt(x):
@@ -73,16 +79,24 @@ def drivers(age, values):
     return [{"id": k, "push": round(v, 2)} for k, v in push.items()]
 
 
-PLACE_TEXT = {  # singular and plural, because several values are often in the same place
-    "below": (("is below the range", "are below the range"), "सामान्य सीमा से कम"),
-    "near_low": (("is in range but near the low edge", "are in range but near the low edge"), "सीमा में, पर निचले किनारे के पास"),
-    "near_high": (("is in range but near the high edge", "are in range but near the high edge"), "सीमा में, पर ऊपरी किनारे के पास"),
-    "above": (("is above the range", "are above the range"), "सामान्य सीमा से ज़्यादा"),
+PLACE_TEXT = {  # one value, several values
+    "below": (("{list} is below the range", "{list} सामान्य सीमा से कम है"),
+              ("{list} are below the range", "{list} सामान्य सीमा से कम हैं")),
+    "near_low": (("{list} is in range but near the low edge", "{list} सीमा में, पर निचले किनारे के पास है"),
+                 ("{list} are in range but near the low edge", "{list} सीमा में, पर निचले किनारे के पास हैं")),
+    "near_high": (("{list} is in range but near the high edge", "{list} सीमा में, पर ऊपरी किनारे के पास है"),
+                  ("{list} are in range but near the high edge", "{list} सीमा में, पर ऊपरी किनारे के पास हैं")),
+    "above": (("{list} is above the range", "{list} सामान्य सीमा से ज़्यादा है"),
+              ("{list} are above the range", "{list} सामान्य सीमा से ज़्यादा हैं")),
 }
+AND = t("and", "और")
+STOP = {"hi": "।", "bn": "।"}
 
 
-def join(items, word):
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + f" {word} " + items[-1]
+def join(items):
+    """[t(), t(), t()] -> "a, b and c" in every language"""
+    return {lang: items[0][lang] if len(items) == 1 else ", ".join(i[lang] for i in items[:-1]) + f" {word} " + items[-1][lang]
+            for lang, word in AND.items()}
 
 
 def describe(values, keys, wanted):
@@ -90,18 +104,13 @@ def describe(values, keys, wanted):
     groups = {}
     for k in keys:
         if k in values and (p := place(k, values[k])) in wanted.get(k, ("below", "near_low")):
-            groups.setdefault(p, []).append(k)
-    en, hi = [], []
-    for p, ks in groups.items():
-        shown = [f"({fmt(values[k]['value'])} {UNITS[k]})".replace(" %", "%") for k in ks]
-        (one, many), text_hi = PLACE_TEXT[p]
-        en.append(join([f"{LABEL[k][0]} {v}" for k, v in zip(ks, shown)], "and") + " " + (one if len(ks) == 1 else many))
-        hi.append(join([f"{LABEL[k][1]} {v}" for k, v in zip(ks, shown)], "और") + f" {text_hi} " + ("है" if len(ks) == 1 else "हैं"))
-    return en, hi
+            shown = f"({fmt(values[k]['value'])} {UNITS[k]})".replace(" %", "%")
+            groups.setdefault(p, []).append({lang: f"{name} {shown}" for lang, name in LABEL[k].items()})
+    return [t(*PLACE_TEXT[p][len(items) > 1], list=join(items)) for p, items in groups.items()]
 
 
-def why(en, hi):
-    return t(". ".join(en) + "." if en else "", "। ".join(hi) + "।" if hi else "")
+def why(*parts):
+    return {lang: " ".join(p[lang] + STOP.get(lang, ".") for p in parts) for lang in AND}
 
 
 def finding(id, level, title, reason, ask=None, more=None):
@@ -110,11 +119,8 @@ def finding(id, level, title, reason, ask=None, more=None):
 
 
 def iron(age, values, quiz):
-    heavy, tired = quiz.get("heavy") == "yes", quiz.get("tired") == "yes"
-    said_en = [s for on, s in ((heavy, "heavy periods"), (tired, "tiredness")) if on]
-    said_hi = [s for on, s in ((heavy, "ज़्यादा ब्लीडिंग"), (tired, "थकान")) if on]
-    told_en = ["You told us about " + " and ".join(said_en)] if said_en else []
-    told_hi = ["आपने " + " और ".join(said_hi) + " के बारे में बताया"] if said_hi else []
+    said = [s for k, s in (("heavy", t("heavy periods", "ज़्यादा ब्लीडिंग")), ("tired", t("tiredness", "थकान"))) if quiz.get(k) == "yes"]
+    told = [t("You told us about {list}", "आपने {list} के बारे में बताया", list=join(said))] if said else []
     ask_ferritin = t("Could this be low iron? Should I get a ferritin test?",
                      "क्या यह आयरन की कमी हो सकती है? क्या मुझे फेरिटिन टेस्ट करवाना चाहिए?")
 
@@ -123,50 +129,49 @@ def iron(age, values, quiz):
         shown = f"{fmt(v)} {UNITS['ferritin']}"
         if v < FERRITIN_LOW:
             return finding("iron", "ask", t("Your ferritin is low", "आपका फेरिटिन कम है"),
-                           why([f"Ferritin shows how much iron your body has stored. Yours is {shown}, and below 30 usually means low stores"] + told_en,
-                               [f"फेरिटिन बताता है कि शरीर में कितना आयरन जमा है। आपका {shown} है, और 30 से कम का मतलब अक्सर आयरन की कमी होता है"] + told_hi),
+                           why(t("Ferritin shows how much iron your body has stored. Yours is {v}, and below 30 usually means low stores",
+                                 "फेरिटिन बताता है कि शरीर में कितना आयरन जमा है। आपका {v} है, और 30 से कम का मतलब अक्सर आयरन की कमी होता है", v=shown), *told),
                            t("Why is my iron low, and how should we treat it?",
                              "मेरा आयरन कम क्यों है, और इसका इलाज कैसे करें?"))
         return finding("iron", "clear", t("Your ferritin is not in the low range", "आपका फेरिटिन कम नहीं है"),
-                       why([f"Your report already has a ferritin test: {shown}. Ferritin can look higher than it really is during an infection or swelling, so mention it if you were unwell"] + told_en,
-                           [f"आपकी रिपोर्ट में फेरिटिन टेस्ट पहले से है: {shown}। इन्फेक्शन या सूजन में फेरिटिन असल से ज़्यादा दिख सकता है, इसलिए अगर आप बीमार थीं तो डॉक्टर को बताएं"] + told_hi))
+                       why(t("Your report already has a ferritin test: {v}. Ferritin can look higher than it really is during an infection or swelling, so mention it if you were unwell",
+                             "आपकी रिपोर्ट में फेरिटिन टेस्ट पहले से है: {v}। इन्फेक्शन या सूजन में फेरिटिन असल से ज़्यादा दिख सकता है, इसलिए अगर आप बीमार थीं तो डॉक्टर को बताएं", v=shown), *told))
 
     missing = [k for k in ("hb", "mcv", "mch", "rdw") if k not in values]
-    en, hi = describe(values, ("hb", "mcv", "mch", "rdw"), {"rdw": ("near_high", "above")})
+    seen = describe(values, ("hb", "mcv", "mch", "rdw"), {"rdw": ("near_high", "above")})
     plainly_low = any(k in values and place(k, values[k]) == "below" for k in ("mcv", "mch"))
     plainly_low = plainly_low or ("hb" in values and values["hb"]["value"] < HB_LOW)
 
     if used_model(age, values):
         if predict(age, values):
             return finding("iron", "ask", t("Low iron is worth asking about", "आयरन की कमी के बारे में पूछना ठीक रहेगा"),
-                           why((en or ["Your five values together look like those of women with low iron"]) + told_en,
-                               (hi or ["आपके पाँचों नंबर मिलाकर आयरन की कमी वाली महिलाओं जैसे दिखते हैं"]) + told_hi),
+                           why(*(seen or [t("Your five values together look like those of women with low iron",
+                                            "आपके पाँचों नंबर मिलाकर आयरन की कमी वाली महिलाओं जैसे दिखते हैं")]), *told),
                            ask_ferritin,
                            t("Ferritin was not tested in this report. This is a suggestion, not a diagnosis.",
                              "इस रिपोर्ट में फेरिटिन टेस्ट नहीं हुआ है। यह एक सुझाव है, बीमारी की पहचान नहीं।"))
-        limit_en = "Our check misses some women who do have low iron, so this is not an all-clear"
-        limit_hi = "हमारी जाँच कुछ ऐसी महिलाओं को पहचान नहीं पाती जिनमें आयरन कम है, इसलिए इसे पूरी तसल्ली न मानें"
-        if said_en or plainly_low:
+        limit = t("Our check misses some women who do have low iron, so this is not an all-clear",
+                  "हमारी जाँच कुछ ऐसी महिलाओं को पहचान नहीं पाती जिनमें आयरन कम है, इसलिए इसे पूरी तसल्ली न मानें")
+        if said or plainly_low:
             return finding("iron", "ask", t("Iron is still worth asking about", "फिर भी आयरन के बारे में पूछना ठीक रहेगा"),
-                           why(["Your blood count did not match our low-iron pattern"] + en + told_en + [limit_en],
-                               ["आपके ब्लड काउंट में हमें आयरन की कमी जैसा पैटर्न नहीं मिला"] + hi + told_hi + [limit_hi]), ask_ferritin)
+                           why(t("Your blood count did not match our low-iron pattern", "आपके ब्लड काउंट में हमें आयरन की कमी जैसा पैटर्न नहीं मिला"),
+                               *seen, *told, limit), ask_ferritin)
         return finding("iron", "clear", t("No low-iron pattern found", "आयरन की कमी जैसा पैटर्न नहीं मिला"),
-                       why([limit_en, "If you often feel tired or have heavy periods, ask about a ferritin test"],
-                           [limit_hi, "अगर अक्सर थकान रहती है या पीरियड्स में ज़्यादा ब्लीडिंग होती है, तो फेरिटिन टेस्ट के बारे में पूछें"]))
+                       why(limit, t("If you often feel tired or have heavy periods, ask about a ferritin test",
+                                    "अगर अक्सर थकान रहती है या पीरियड्स में ज़्यादा ब्लीडिंग होती है, तो फेरिटिन टेस्ट के बारे में पूछें")))
 
     if missing:
-        names = ", ".join(LABEL[k][0] for k in missing)
-        reason_en = f"Our low-iron check needs all five values, and this report is missing: {names}"
-        reason_hi = f"आयरन की जाँच के लिए पाँचों नंबर चाहिए, और इस रिपोर्ट में ये नहीं हैं: {names}"
+        reason = t("Our low-iron check needs all five values, and this report is missing: {names}",
+                   "आयरन की जाँच के लिए पाँचों नंबर चाहिए, और इस रिपोर्ट में ये नहीं हैं: {names}", names=", ".join(LABEL[k]["en"] for k in missing))
     elif not MODEL_AGES[0] <= age <= MODEL_AGES[1]:
-        reason_en = "Our low-iron check has only been tested for ages 18 to 49, so we did not use it"
-        reason_hi = "आयरन की हमारी जाँच सिर्फ़ 18 से 49 साल की महिलाओं पर परखी गई है, इसलिए हमने इसे इस्तेमाल नहीं किया"
+        reason = t("Our low-iron check has only been tested for ages 18 to 49, so we did not use it",
+                   "आयरन की हमारी जाँच सिर्फ़ 18 से 49 साल की महिलाओं पर परखी गई है, इसलिए हमने इसे इस्तेमाल नहीं किया")
     else:
-        reason_en, reason_hi = "The low-iron check is not available right now", "आयरन की जाँच अभी उपलब्ध नहीं है"
-    if plainly_low or said_en:
+        reason = t("The low-iron check is not available right now", "आयरन की जाँच अभी उपलब्ध नहीं है")
+    if plainly_low or said:
         return finding("iron", "ask", t("Low iron is worth asking about", "आयरन की कमी के बारे में पूछना ठीक रहेगा"),
-                       why(en + told_en + [reason_en], hi + told_hi + [reason_hi]), ask_ferritin)
-    return finding("iron", "skipped", t("Low iron: not checked", "आयरन की कमी: जाँच नहीं हुई"), why([reason_en], [reason_hi]))
+                       why(*seen, *told, reason), ask_ferritin)
+    return finding("iron", "skipped", t("Low iron: not checked", "आयरन की कमी: जाँच नहीं हुई"), why(reason))
 
 
 def check(age, values, quiz, previous=None):
@@ -179,35 +184,37 @@ def check(age, values, quiz, previous=None):
                           "सीने में दर्द, बेहोशी, आराम करते समय साँस की तकलीफ़ या बहुत ज़्यादा ब्लीडिंग में तुरंत इलाज ज़रूरी है। 112 पर कॉल करें या पास के अस्पताल जाएं। रिपोर्ट का इंतज़ार न करें।"))]
     if hb is not None and hb < HB_URGENT:
         return [finding("urgent", "urgent", t("Contact a doctor today", "आज ही डॉक्टर से मिलें"),
-                        t(f"Your haemoglobin is {shown_hb}. Below 8 is very low and needs a doctor today, even if you feel all right. If you have chest pain, fainting or trouble breathing, call 112 now. We stopped the other checks because this comes first.",
-                          f"आपका हीमोग्लोबिन {shown_hb} है। 8 से कम बहुत कम माना जाता है और आज ही डॉक्टर को दिखाना ज़रूरी है, चाहे आप ठीक महसूस कर रही हों। सीने में दर्द, बेहोशी या साँस की तकलीफ़ हो तो अभी 112 पर कॉल करें। यह सबसे ज़रूरी है, इसलिए हमने बाकी जाँचें रोक दीं।"),
+                        t("Your haemoglobin is {v}. Below 8 is very low and needs a doctor today, even if you feel all right. If you have chest pain, fainting or trouble breathing, call 112 now. We stopped the other checks because this comes first.",
+                          "आपका हीमोग्लोबिन {v} है। 8 से कम बहुत कम माना जाता है और आज ही डॉक्टर को दिखाना ज़रूरी है, चाहे आप ठीक महसूस कर रही हों। सीने में दर्द, बेहोशी या साँस की तकलीफ़ हो तो अभी 112 पर कॉल करें। यह सबसे ज़रूरी है, इसलिए हमने बाकी जाँचें रोक दीं।", v=shown_hb),
                         t("My haemoglobin is very low. What is causing it, and what treatment do I need today?",
                           "मेरा हीमोग्लोबिन बहुत कम है। इसकी वजह क्या है, और आज मुझे क्या इलाज चाहिए?"))]
     if quiz.get("pregnant") in ("yes", "maybe"):
         sure = quiz["pregnant"] == "yes"
         return [finding("pregnancy", "ask",
                         t("Take this report to your doctor", "यह रिपोर्ट अपने डॉक्टर को दिखाएं"),
-                        t(("Pregnancy changes" if sure else "You may be pregnant, and pregnancy changes") + " the healthy range for haemoglobin, iron and thyroid. Our checks were not made for pregnancy, so we did not run them.",
-                          ("" if sure else "हो सकता है आप गर्भवती हों। ") + "गर्भावस्था में हीमोग्लोबिन, आयरन और थायरॉइड की सही सीमा बदल जाती है। हमारी जाँचें गर्भावस्था के लिए नहीं बनी हैं, इसलिए हमने उन्हें नहीं चलाया।"),
-                        t("Are my haemoglobin, iron and thyroid right for this stage of pregnancy?" if sure
-                          else "Should I take a pregnancy test? Are my haemoglobin and iron all right?",
-                          "क्या गर्भावस्था के इस समय के हिसाब से मेरा हीमोग्लोबिन, आयरन और थायरॉइड ठीक है?" if sure
-                          else "क्या मुझे प्रेगनेंसी टेस्ट करना चाहिए? क्या मेरा हीमोग्लोबिन और आयरन ठीक है?"))]
+                        t("Pregnancy changes the healthy range for haemoglobin, iron and thyroid. Our checks were not made for pregnancy, so we did not run them.",
+                          "गर्भावस्था में हीमोग्लोबिन, आयरन और थायरॉइड की सही सीमा बदल जाती है। हमारी जाँचें गर्भावस्था के लिए नहीं बनी हैं, इसलिए हमने उन्हें नहीं चलाया।") if sure else
+                        t("You may be pregnant, and pregnancy changes the healthy range for haemoglobin, iron and thyroid. Our checks were not made for pregnancy, so we did not run them.",
+                          "हो सकता है आप गर्भवती हों। गर्भावस्था में हीमोग्लोबिन, आयरन और थायरॉइड की सही सीमा बदल जाती है। हमारी जाँचें गर्भावस्था के लिए नहीं बनी हैं, इसलिए हमने उन्हें नहीं चलाया।"),
+                        t("Are my haemoglobin, iron and thyroid right for this stage of pregnancy?",
+                          "क्या गर्भावस्था के इस समय के हिसाब से मेरा हीमोग्लोबिन, आयरन और थायरॉइड ठीक है?") if sure else
+                        t("Should I take a pregnancy test? Are my haemoglobin and iron all right?",
+                          "क्या मुझे प्रेगनेंसी टेस्ट करना चाहिए? क्या मेरा हीमोग्लोबिन और आयरन ठीक है?"))]
 
     out = []
     if hb is not None and hb < HB_LOW:
         out.append(finding("anaemia", "ask", t("Your haemoglobin is low", "आपका हीमोग्लोबिन कम है"),
-                           t(f"It is {shown_hb}. For women who are not pregnant, below 12 is called anaemia. Low iron is a common cause, but not the only one.",
-                             f"यह {shown_hb} है। जो महिलाएं गर्भवती नहीं हैं, उनमें 12 से कम को एनीमिया (खून की कमी) कहते हैं। आयरन की कमी इसकी आम वजह है, पर अकेली वजह नहीं।"),
+                           t("It is {v}. For women who are not pregnant, below 12 is called anaemia. Low iron is a common cause, but not the only one.",
+                             "यह {v} है। जो महिलाएं गर्भवती नहीं हैं, उनमें 12 से कम को एनीमिया (खून की कमी) कहते हैं। आयरन की कमी इसकी आम वजह है, पर अकेली वजह नहीं।", v=shown_hb),
                            t("What is causing my anaemia, and which tests do I need?",
                              "मुझे एनीमिया क्यों है, और कौन से टेस्ट ज़रूरी हैं?")))
     before = (previous or {}).get("hb", {}).get("value")
     if hb is not None and before is not None and round(before - hb, 2) >= HB_DROP:
         out.append(finding("drop", "ask", t("Your haemoglobin has dropped", "आपका हीमोग्लोबिन घटा है"),
-                           t(f"It was {fmt(before)} g/dL in your older report and is {shown_hb} now. A fall of 1 or more is bigger than the usual ups and downs, so it is worth mentioning even if the new number is in range.",
-                             f"पुरानी रिपोर्ट में यह {fmt(before)} g/dL था और अब {shown_hb} है। 1 या उससे ज़्यादा की गिरावट सामान्य उतार-चढ़ाव से बड़ी होती है, इसलिए नया नंबर सीमा में हो तब भी डॉक्टर को बताएं।"),
-                           t(f"My haemoglobin fell from {fmt(before)} to {fmt(hb)}. What could be causing it?",
-                             f"मेरा हीमोग्लोबिन {fmt(before)} से घटकर {fmt(hb)} हो गया है। इसकी वजह क्या हो सकती है?")))
+                           t("It was {old} g/dL in your older report and is {v} now. A fall of 1 or more is bigger than the usual ups and downs, so it is worth mentioning even if the new number is in range.",
+                             "पुरानी रिपोर्ट में यह {old} g/dL था और अब {v} है। 1 या उससे ज़्यादा की गिरावट सामान्य उतार-चढ़ाव से बड़ी होती है, इसलिए नया नंबर सीमा में हो तब भी डॉक्टर को बताएं।", old=fmt(before), v=shown_hb),
+                           t("My haemoglobin fell from {old} to {v}. What could be causing it?",
+                             "मेरा हीमोग्लोबिन {old} से घटकर {v} हो गया है। इसकी वजह क्या हो सकती है?", old=fmt(before), v=fmt(hb))))
     if any(k in values for k in ("hb", "mcv", "mch", "rdw", "ferritin")):
         f = iron(age, values, quiz)
         if used_model(age, values):
@@ -225,10 +232,10 @@ def check(age, values, quiz, previous=None):
     if quiz.get("irregular") == "yes":
         skin = quiz.get("hair") == "yes"
         out.append(finding("pcos", "ask", t("Irregular periods are worth a visit", "अनियमित पीरियड्स के बारे में डॉक्टर से बात करें"),
-                           t("You told us your periods are irregular" + (", and about extra hair or acne. Together these can point to PCOS" if skin else ". There are many causes, and PCOS is one")
-                             + ". A blood count cannot show it, so your doctor may suggest other tests.",
-                             "आपने बताया कि आपके पीरियड्स अनियमित हैं" + (", और अनचाहे बाल या मुंहासे भी हैं। ये साथ में PCOS का संकेत हो सकते हैं" if skin else "। इसकी कई वजहें हो सकती हैं, PCOS उनमें से एक है")
-                             + "। ब्लड काउंट से इसका पता नहीं चलता, इसलिए डॉक्टर दूसरे टेस्ट बता सकते हैं।"),
+                           t("You told us your periods are irregular, and about extra hair or acne. Together these can point to PCOS. A blood count cannot show it, so your doctor may suggest other tests.",
+                             "आपने बताया कि आपके पीरियड्स अनियमित हैं, और अनचाहे बाल या मुंहासे भी हैं। ये साथ में PCOS का संकेत हो सकते हैं। ब्लड काउंट से इसका पता नहीं चलता, इसलिए डॉक्टर दूसरे टेस्ट बता सकते हैं।") if skin else
+                           t("You told us your periods are irregular. There are many causes, and PCOS is one. A blood count cannot show it, so your doctor may suggest other tests.",
+                             "आपने बताया कि आपके पीरियड्स अनियमित हैं। इसकी कई वजहें हो सकती हैं, PCOS उनमें से एक है। ब्लड काउंट से इसका पता नहीं चलता, इसलिए डॉक्टर दूसरे टेस्ट बता सकते हैं।"),
                            t("Why are my periods irregular? Should I be checked for PCOS?",
                              "मेरे पीरियड्स अनियमित क्यों हैं? क्या मुझे PCOS की जाँच करवानी चाहिए?")))
     if quiz.get("protein") == "rarely":
@@ -248,16 +255,16 @@ def thyroid(row):
             "मेरा TSH लैब की सीमा से बाहर है। क्या मुझे दोबारा टेस्ट या फ्री T4 टेस्ट करवाना चाहिए?")
     if p not in ("above", "below") and (row.get("low") is None or row.get("high") is None):
         return finding("thyroid", "skipped", t("Thyroid: not checked", "थायरॉइड: जाँच नहीं हुई"),
-                       t(f"Your TSH is {v}, but we need the lab's own range to compare it. You can go back and add it.",
-                         f"आपका TSH {v} है, पर तुलना के लिए लैब की अपनी सीमा चाहिए। आप वापस जाकर उसे जोड़ सकती हैं।"))
+                       t("Your TSH is {v}, but we need the lab's own range to compare it. You can go back and add it.",
+                         "आपका TSH {v} है, पर तुलना के लिए लैब की अपनी सीमा चाहिए। आप वापस जाकर उसे जोड़ सकती हैं।", v=v))
     if p == "above":
         return finding("thyroid", "ask", t("Your TSH is above the lab's range", "आपका TSH लैब की सीमा से ज़्यादा है"),
-                       t(f"It is {v}. A high TSH can mean the thyroid is working slowly.", f"यह {v} है। TSH ज़्यादा होने का मतलब हो सकता है कि थायरॉइड धीमा काम कर रहा है।"), ask)
+                       t("It is {v}. A high TSH can mean the thyroid is working slowly.", "यह {v} है। TSH ज़्यादा होने का मतलब हो सकता है कि थायरॉइड धीमा काम कर रहा है।", v=v), ask)
     if p == "below":
         return finding("thyroid", "ask", t("Your TSH is below the lab's range", "आपका TSH लैब की सीमा से कम है"),
-                       t(f"It is {v}. A low TSH can mean the thyroid is working too fast.", f"यह {v} है। TSH कम होने का मतलब हो सकता है कि थायरॉइड ज़्यादा तेज़ काम कर रहा है।"), ask)
+                       t("It is {v}. A low TSH can mean the thyroid is working too fast.", "यह {v} है। TSH कम होने का मतलब हो सकता है कि थायरॉइड ज़्यादा तेज़ काम कर रहा है।", v=v), ask)
     return finding("thyroid", "clear", t("Your TSH is inside the lab's range", "आपका TSH लैब की सीमा के अंदर है"),
-                   t(f"It is {v}.", f"यह {v} है।"))
+                   t("It is {v}.", "यह {v} है।", v=v))
 
 
 def bones(age, weight):
@@ -266,8 +273,9 @@ def bones(age, weight):
         return finding("bones", "clear", t("Bone score: low risk", "हड्डियों का स्कोर: कम जोखिम"),
                        t("This uses only your age and weight (the OSTA score). A past fracture or steroid tablets can raise the risk, so mention those to your doctor.",
                          "यह सिर्फ़ उम्र और वज़न (OSTA स्कोर) पर आधारित है। पुराना फ्रैक्चर या स्टेरॉयड की गोलियां जोखिम बढ़ा सकती हैं, इसलिए डॉक्टर को ज़रूर बताएं।"))
-    high = score < -4
     return finding("bones", "ask", t("Bone strength is worth asking about", "हड्डियों की मज़बूती के बारे में पूछना ठीक रहेगा"),
-                   t(f"Your age and weight give an OSTA bone score of {score:.1f}, which is {'high' if high else 'medium'} risk after menopause.",
-                     f"आपकी उम्र और वज़न से OSTA स्कोर {score:.1f} आता है, जो मेनोपॉज़ के बाद {'ज़्यादा' if high else 'मध्यम'} जोखिम माना जाता है।"),
+                   t("Your age and weight give an OSTA bone score of {v}, which is high risk after menopause.",
+                     "आपकी उम्र और वज़न से OSTA स्कोर {v} आता है, जो मेनोपॉज़ के बाद ज़्यादा जोखिम माना जाता है।", v=f"{score:.1f}") if score < -4 else
+                   t("Your age and weight give an OSTA bone score of {v}, which is medium risk after menopause.",
+                     "आपकी उम्र और वज़न से OSTA स्कोर {v} आता है, जो मेनोपॉज़ के बाद मध्यम जोखिम माना जाता है।", v=f"{score:.1f}"),
                    t("Should I have a bone density (DEXA) scan?", "क्या मुझे हड्डियों की जाँच (DEXA स्कैन) करवानी चाहिए?"))
