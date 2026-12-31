@@ -4,6 +4,10 @@ A mobile-first website that reads a woman's blood report, checks for hidden low 
 
 Live site: https://seratrace.vercel.app
 
+Demo video: https://youtu.be/z23yvBB_s_c
+
+Slides: [TechTeam.pdf](TechTeam.pdf)
+
 It suggests questions. It does not diagnose. A doctor has not reviewed the rules yet.
 
 ## Run it
